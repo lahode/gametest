@@ -1,0 +1,704 @@
+{
+  "sprites": {
+    "characters": {
+      "sheet": "assets/characters.png",
+      "frameWidth": 64,
+      "frameHeight": 128,
+      "animations": {
+        "idle": {
+          "frames": [0],
+          "fps": 2
+        },
+        "talk": {
+          "frames": [1, 2],
+          "fps": 6
+        },
+        "walk": {
+          "frames": [3, 4],
+          "fps": 6
+        },
+        "disco": {
+          "frames": [5, 6],
+          "fps": 6
+        },
+        "walkDown": {
+          "frames": [7, 8],
+          "fps": 6
+        }        
+      }
+    }
+  },
+  "characters": [
+    { "id": "aurele", "name": "Aurèle" },
+    { "id": "nico", "name": "Nico" },
+    { "id": "gian", "name": "Gian" },
+    { "id": "khoa", "name": "Khoa" }
+  ],
+  "items": [
+    {
+      "id": "note_code",
+      "name": "Petit papier",
+      "description": "J'ai trouvé un petit papier avec un code griffonné. 1991. Je ferais bien de m'en souvenir."
+    },
+    {
+      "id": "cle_chambre",
+      "name": "Trousseau de clé",
+      "description": "Il y a la clé de la porte d'une chambre."
+    }
+  ],
+  "levels": [
+    {
+      "id": "exterieur",
+      "name": "Devant la maison",
+      "background": "assets/bg-exterieur-dark.png",
+      "backgroundLight": "assets/bg-exterieur.png",
+      "music": "assets/music-theme.ogg",
+      "playerStart": {
+        "x": 200,
+        "y": 420
+      },
+      "walkZones": [
+        {
+          "x1": 150,
+          "x2": 750,
+          "y1": 350,
+          "y2": 420
+        }
+      ],
+      "objects": [
+        {
+          "id": "porte_maison",
+          "type": "door",
+          "x": 350,
+          "y": 300,
+          "width": 100,
+          "height": 100,
+          "locked": true,
+          "name": "Porte de la maison",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": -20, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "porte_cave",
+          "type": "door",
+          "x": 500,
+          "y": 325,
+          "width": 120,
+          "height": 100,
+          "locked": true,
+          "name": "Trappe",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 20, 
+            "yPos": -80
+          },
+          "spriteClose": "assets/cave-door.png",
+          "spriteCloseVisible": true,
+          "spriteOffset": { "x": 5, "y": -45 }
+        },
+        {
+          "id": "boite_au_lettre",
+          "type": "pickup",
+          "x": 150,
+          "y": 325,
+          "width": 50,
+          "height": 100,
+          "name": "Boîte au lettre",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": -100, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "cabanon",
+          "type": "door",
+          "x": 700,
+          "y": 325,
+          "width": 50,
+          "height": 100,
+          "name": "Cabanon",
+          "nameVisible": true,
+          "locked": "false",
+          "namePos": {
+            "xPos": -100, 
+            "yPos": -80
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "check_mailbox",
+          "type": "pickup",
+          "objectId": "boite_au_lettre",
+          "message": "Il y a un courrier. Hmmm ça à l'air important on dirait. Je le laisse dans la boîte.",
+          "once": false
+        },
+        {
+          "id": "evite_sonner",
+          "type": "useItem",
+          "objectId": "porte_maison",
+          "message": "Je ne dois pas sonner. Sinon les parents de Elliott vont nous gronder.",
+          "once": false
+        },
+        {
+          "id": "porte_cave_code",
+          "type": "enterCode",
+          "objectId": "porte_cave",
+          "expectedCode": "1991",
+          "successMessage": "Yes ! Le code fonctionne. Je peux maintenant entrer par la cave.",
+          "failureMessage": "Le code que je viens d'entrer doit être faux.",
+          "unlockObjectId": "porte_cave",
+          "transitionToLevel": "cave",
+          "transitionToLevelLight": "cave_light",          
+          "onceOnSuccess": true
+        },
+        {
+          "id": "porte_cave_open",
+          "type": "useItem",
+          "objectId": "porte_cave",                  
+          "transitionToLevel": "cave",
+          "transitionToLevelLight": "cave_light"          
+        },
+        {
+          "id": "go_cabanon",
+          "type": "useItem",
+          "objectId": "cabanon",                  
+          "transitionToLevel": "cabanon"          
+        }
+      ],
+      "introText": "C'était une nuit mémorable, on devait avoir 9 ou 10 ans. Je m'en souviens comme si c'était hier..."
+    },
+    {
+      "id": "cabanon",
+      "name": "Cabanon",
+      "background": "assets/bg-shed.png",
+      "playerStart": {
+        "x": 160,
+        "y": 420
+      },
+      "walkZones": [
+        {
+          "x1": 100,
+          "y1": 350,
+          "x2": 500,          
+          "y2": 420
+        }
+      ],
+      "objects": [        
+        {
+          "id": "traces",
+          "type": "pickup",
+          "x": 300,
+          "y": 325,
+          "width": 50,
+          "height": 50,
+          "name": "traces sur le mur",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": -100, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "exit_cabanon",
+          "type": "door",
+          "locked": "false",
+          "x": 100,
+          "y": 325,
+          "width": 50,
+          "height": 100,
+          "name": "extérieur",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": -100, 
+            "yPos": -80
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "intro_cabanon",
+          "type": "cutscene",
+          "trigger": "onEnterLevel",
+          "lines": [
+            "Hmmm on dirait qu'il n'y rien ici."            
+          ],
+          "once": true
+        },
+        {
+          "id": "check_traces",
+          "type": "pickup",
+          "objectId": "traces",              
+          "message": "On dirait un truc écrit... 1..9..9..1   1991 ! c'est peut-être un code ?"
+        },
+        {
+          "id": "exit_cabanon",
+          "type": "useItem",
+          "objectId": "exit_cabanon",
+          "message": "Je vais dehors.",
+          "transitionToLevel": "exterieur",
+          "spawn": { "x": 670, "y": 400 },
+          "destinationToLevel": {
+            "x": 670,
+            "y": 400
+          },          
+          "once": false
+        }
+      ]      
+    },
+    {
+      "id": "cave",
+      "name": "Cave",
+      "background": "assets/bg-cave-dark.png",
+      "music": "",
+      "playerStart": {
+        "x": 190,
+        "y": 240
+      },
+      "walkZones": [
+        {
+          "x1": 120,
+          "y1": 220,
+          "x2": 210,          
+          "y2": 300
+        }
+      ],
+      "collisions": [
+        
+      ],
+      "objects": [
+        {
+          "id": "escalier_exterieur",
+          "type": "door",
+          "x": 150,
+          "y": 150,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "escalier",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "boite_fusible",
+          "type": "fusebox",
+          "x": 80,
+          "y": 230,
+          "width": 100,
+          "height": 75,
+          "name": "boite à fusible",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        }
+
+      ],
+      "actions": [
+        {
+          "id": "intro_cave",
+          "type": "cutscene",
+          "trigger": "onEnterLevel",
+          "lines": [
+            "J'ai peur du noir."
+          ],
+          "once": true
+        },
+        {
+          "id": "monte_ext",
+          "type": "useItem",
+          "objectId": "escalier_exterieur",
+          "message": "Je vais dehors.",
+          "transitionToLevel": "exterieur",
+          "spawn": { "x": 670, "y": 400 },
+          "destinationToLevel": {
+            "x": 670,
+            "y": 400
+          },
+          "once": false
+        },
+        {
+          "id": "open_fusebox",
+          "type": "fusebox",
+          "objectId": "boite_fusible",
+          "message": "On dirait une boîte à fusibles. Je vais essayer de rétablir le courant.",
+          "once": false
+        }
+
+      ]
+    },
+    {
+      "id": "cave_light",
+      "name": "Cave Light",
+      "background": "assets/bg-cave.png",
+      "music": "",
+      "playerStart": {
+        "x": 80,
+        "y": 410
+      },
+      "walkZones": [
+        {
+          "x1": 80,
+          "y1": 340,
+          "x2": 750,          
+          "y2": 430
+        }
+      ],
+      "collisions": [        
+        {
+          "id": "caisse_cave",
+          "x1": 145,
+          "y1": 300,
+          "x2": 275,          
+          "y2": 380
+        }
+        
+      ],
+      "objects": [
+        {
+          "id": "escalier_exterieur_light",
+          "type": "door",
+          "x": 80,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "escalier",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "escalier_rez",
+          "type": "door",
+          "x": 580,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "escalier",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        }
+
+      ],
+      "actions": [
+        {
+          "id": "intro_cave",
+          "type": "cutscene",
+          "trigger": "onEnterLevel",
+          "lines": [
+            "Je viens de réussir à entrer par la cave.",
+            "Ça sent le mazout et je n'y vois presque rien."
+          ],
+          "once": true
+        },
+        {
+          "id": "monte_ext_light",
+          "type": "useItem",
+          "objectId": "escalier_exterieur_light",
+          "message": "Je vais dehors.",
+          "transitionToLevel": "exterieur",
+          "spawn": { "x": 670, "y": 400 },
+          "destinationToLevel": {
+            "x": 670,
+            "y": 400
+          },
+          "once": false
+        },
+        {
+          "id": "monte_rez",
+          "type": "useItem",
+          "objectId": "escalier_rez",
+          "message": "Je monte voir au rez.",
+          "transitionToLevel": "rez",
+          "once": false
+        }
+
+      ]
+    },
+    {
+      "id": "rez",
+      "name": "Rez-de-chaussée",
+      "background": "assets/bg-rez.png",
+      "music": "",
+      "playerStart": {
+        "x": 700,
+        "y": 350
+      },
+      "walkZones": [
+        {
+          "x1": 60,
+          "y1": 320,
+          "x2": 700,          
+          "y2": 400
+        }
+      ],
+      "objects": [
+        {
+          "id": "escalier_etage",
+          "type": "door",
+          "x": 60,
+          "y": 280,
+          "width": 75,
+          "height": 75,
+          "locked": false,
+          "name": "escalier",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "porte_entree",
+          "type": "pickup",
+          "x": 190,
+          "y": 280,
+          "width": 100,
+          "height": 75,
+          "locked": true,
+          "name": "Porte d'entrée",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          },
+          "sprite": "assets/key.png",
+          "spriteOffset": { 
+            "x": 91, 
+            "y": -78 
+          },
+          "spriteVisible": true
+        },
+        {
+          "id": "porte_cuisine",
+          "type": "door",
+          "x": 530,
+          "y": 280,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "Cuisine",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "intro_rez",
+          "type": "cutscene",
+          "trigger": "onEnterLevel",
+          "lines": [
+            "La maison a l'air vide.",
+            "Je me sens courageux, mais j'ai quand même un gros doute..."
+          ],
+          "once": true
+        },
+        {
+          "id": "monte_etage",
+          "type": "useItem",
+          "objectId": "escalier_etage",
+          "message": "Je monte à l'étage.",
+          "transitionToLevel": "etage",
+          "once": false
+        },
+        {
+          "id": "cle_sur_porte",
+          "type": "pickup",
+          "objectId": "porte_entree",
+          "givesItem": "cle_chambre",
+          "setFlag": "cle_ramassee",
+          "message": "Il y a un trousseau de clé, je les prend.",
+          "once": true
+        },
+        {
+          "id": "check_boite",
+          "type": "pickup",
+          "objectId": "porte_chambre",    
+          "requiredFlag": "cle_ramassee",      
+          "message": "J'ai déjà pris la clé."
+        },
+        {
+          "id": "cuisine_insalubre",
+          "type": "useItem",
+          "objectId": "porte_cuisine",
+          "message": "Beurk. Je ne rentre pas là dedans.",
+          "once": false
+        }
+      ]
+    },
+    {
+      "id": "etage",
+      "name": "1er étage",
+      "background": "assets/bg-etage.png",
+      "music": "",
+      "playerStart": {
+        "x": 100,
+        "y": 390
+      },
+      "walkZones": [
+        {
+          "x1": 50,
+          "y1": 330,
+          "x2": 720,          
+          "y2": 400
+        }
+      ],
+      "objects": [
+        {
+          "id": "porte_chambre",
+          "type": "door",
+          "x": 520,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": true,
+          "name": "Chambre d'Elliott",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "porte_chambre_2",
+          "type": "door",
+          "x": 260,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "Chambre des parents",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "porte_chambre_3",
+          "type": "door",
+          "x": 680,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": true,
+          "name": "Cagibi",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        },
+        {
+          "id": "escalier_etage2",
+          "type": "door",
+          "x": 50,
+          "y": 300,
+          "width": 100,
+          "height": 75,
+          "locked": false,
+          "name": "escalier",
+          "nameVisible": true,
+          "namePos": {
+            "xPos": 0, 
+            "yPos": -80
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "intro_etage",
+          "type": "cutscene",
+          "trigger": "onEnterLevel",
+          "lines": [
+            "J'arrive à l'étage d'Elliott.",
+            "Sa chambre n'est plus très loin."
+          ],
+          "once": true
+        },
+        {
+          "id": "entre_chambre",
+          "type": "useItem",
+          "objectId": "porte_chambre",
+          "requiredItem":"cle_chambre",
+          "message": "Yes ! J'ai la clé. Je peux enfin entrer dans la chambre.",                                      
+          "failureMessage": "Je n'ai pas la clé.",
+          "unlockObjectId": "porte_chambre",
+          "transitionToLevel": "chambre_elliott",
+          "onceOnSuccess": false
+        },
+        {
+          "id": "chambre_parents",
+          "type": "useItem",
+          "objectId": "porte_chambre_2",
+          "message": "C'est fermé, on dirait qu'ils sont occupés..",          
+          "once": false
+        },
+        {
+          "id": "cagibi",
+          "type": "useItem",
+          "objectId": "porte_chambre_3",
+          "message": "C'est fermé",          
+          "once": false
+        },
+        {
+          "id": "descend_escalier_2",
+          "type": "useItem",
+          "objectId": "escalier_etage2",
+          "message": "Je redescend.",
+          "transitionToLevel": "rez",
+          "spawn": { "x": 80, "y": 380 },
+          "destinationToLevel": {
+            "x": 80,
+            "y": 380
+          },
+          "once": false
+        }
+      ]
+    },
+    {
+      "id": "chambre_elliott",
+      "name": "Chambre d'Elliott",
+      "background": "assets/bg-chambre-dark.png",
+      "music": "",
+      "playerStart": {
+        "x": 200,
+        "y": 350
+      },
+      "walkZones": [
+        {
+          "x1": 50,
+          "x2": 750,
+          "y1": 300,
+          "y2": 388
+        }
+      ],
+      "objects": [],
+      "actions": [
+        {
+          "id": "final_scene",
+          "type": "finale",
+          "trigger": "onEnterLevel"
+        }
+      ]
+    }
+  ]
+}

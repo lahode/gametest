@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>4 Gamins dans le vent</title>
+  <link rel="stylesheet" href="styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas" width="800" height="450"></canvas>
+
+    <div id="ui-overlay">
+      <div id="title-screen" class="screen">
+        <img id="title-image" src="assets/title-game.png" alt="Titre du jeu">
+        <button id="btn-start">COMMENCER</button>
+      </div>
+
+
+      <div id="character-select-screen" class="screen hidden">
+        <h2>Choisis ton personnage</h2>
+        <div id="char-grid">
+          <button class="char-btn" data-char="aurele">
+            <canvas class="char-preview" width="64" height="128"></canvas>
+            <span>Aurèle</span>
+          </button>
+          <button class="char-btn" data-char="nico">
+            <canvas class="char-preview" width="64" height="128"></canvas>
+            <span>Nico</span>
+          </button>
+          <button class="char-btn" data-char="gian">
+            <canvas class="char-preview" width="64" height="128"></canvas>
+            <span>Gian</span>
+          </button>
+          <button class="char-btn" data-char="khoa">
+            <canvas class="char-preview" width="64" height="128"></canvas>
+            <span>Khoa</span>
+          </button>
+        </div>
+
+        <!--<p class="hint">Flèches pour choisir, Entrée pour valider</p>-->
+      </div>
+
+      <div id="credits-screen" class="screen hidden">
+        <h2>10 ans</h2>        
+        <!--<p>Appuie sur ESPACE ou Entrée pour revenir au titre</p>-->
+        <button id="btn-back-to-title">Retour au titre</button>
+      </div>
+
+      <div id="dialog-box" class="hidden">
+        <p id="dialog-text"></p>
+        <!--<p class="dialog-hint">Appuie sur ESPACE ou Entrée pour continuer</p>-->
+      </div>
+
+      <div id="inventory-bar" class="hidden">
+        <!-- <h3>Inventaire (espace/select)</h3> -->
+        <ul id="inventory-list"></ul>
+      </div>
+
+      <div id="level-intro-screen" class="screen hidden">
+        <p id="level-intro-wrapper"><span id="level-intro-text"></span></p>
+        <button id="btn-back-to-title">Continuer</button>        
+      </div>
+
+      <div id="code-screen" class="screen hidden">
+        <div class="code-panel">
+          <!-- <h2>Entrer le code</h2> -->
+          <p id="code-screen-label">Serrure à code</p>
+          <div id="code-display">0000</div>
+          <!--<p class="dialog-hint">
+            Chiffres 0–9, Retour pour effacer, Entrée pour valider, Échap pour annuler
+          </p>-->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
