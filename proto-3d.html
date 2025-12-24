@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Prototype Scène 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <script>
+    window.PROTO_CONFIG = window.PROTO_CONFIG || {};
+    const params = new URLSearchParams(window.location.search);
+    window.PROTO_CONFIG.roomId = params.get("room") || "exterieur";
+    if (window.location.origin && window.location.origin !== "null") {
+      window.PROTO_CONFIG.saveUrl = `${window.location.origin}/save-proto-scene`;
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #050505;
+      color: #f0f0f0;
+      font-family: "Press Start 2P", monospace;
+      overflow: hidden;
+    }
+    #app {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+    }
+    canvas {
+      display: block;
+    }
+    #hud {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 12px;
+      border: 1px solid #0ff;
+      border-radius: 4px;
+      font-size: 10px;
+      line-height: 1.6;
+      width: 320px;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #hud .hud-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: grab;
+      user-select: none;
+    }
+    #hud.dragging .hud-header {
+      cursor: grabbing;
+    }
+    #hud h1 {
+      margin: 0;
+      font-size: 14px;
+      color: #0ff;
+      flex: 1;
+    }
+    #hud .history-buttons {
+      display: flex;
+      gap: 6px;
+    }
+    #hud .history-buttons button {
+      flex: none;
+      padding: 4px 6px;
+      font-size: 9px;
+      background: rgba(0, 50, 60, 0.9);
+      border: 1px solid #0ff;
+      color: #0ff;
+      cursor: pointer;
+    }
+    #hud .hud-body p {
+      margin: 0 0 6px 0;
+    }
+    #hud.collapsed .hud-body {
+      display: none;
+    }
+    #hud .coords {
+      color: #8ef9ff;
+    }
+    .tool-panel {
+      position: absolute;
+      background: rgba(0, 0, 0, 0.7);
+      border: 1px solid #0ff;
+      padding: 0;
+      font-size: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      min-width: 200px;
+      cursor: default;
+    }
+    .tool-panel .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: rgba(0, 40, 40, 0.85);
+      cursor: grab;
+      gap: 8px;
+      user-select: none;
+    }
+    .tool-panel.dragging .panel-header {
+      cursor: grabbing;
+    }
+    .tool-panel .panel-title {
+      margin: 0;
+      font-size: 12px;
+      color: #0ff;
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tool-panel .panel-controls {
+      display: flex;
+      gap: 4px;
+    }
+    .tool-panel .panel-btn {
+      width: 22px;
+      height: 22px;
+      border: 1px solid rgba(0, 255, 255, 0.75);
+      background: rgba(0, 80, 80, 0.7);
+      color: #0ff;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+    }
+    .tool-panel.collapsed .panel-btn.panel-collapse::after {
+      content: "+";
+    }
+    .tool-panel .panel-btn.panel-collapse::after {
+      content: "−";
+    }
+    .tool-panel button.danger {
+      background: rgba(120, 25, 25, 0.85);
+      border: 1px solid rgba(255, 120, 120, 0.6);
+      color: #ffb4b4;
+    }
+    .tool-panel .panel-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+    }
+    .tool-panel.collapsed .panel-body {
+      display: none;
+    }
+    #planes-panel {
+      right: 20px;
+      top: 12px;
+      width: 240px;
+    }
+    #scene-panel {
+      right: 280px;
+      top: 12px;
+      width: 240px;
+    }
+    #planes-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #planes-list button {
+      padding: 4px;
+      font-size: 10px;
+      background: rgba(8, 40, 40, 0.8);
+      color: #fff;
+      border: 1px solid #0ff;
+      cursor: pointer;
+    }
+    #planes-list button.active {
+      background: #0ff;
+      color: #000;
+    }
+    #planes-panel .add-buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #planes-panel .add-buttons button {
+      padding: 6px;
+      font-size: 10px;
+      background: rgba(0, 60, 60, 0.9);
+      border: 1px solid #0ff;
+      color: #0ff;
+      cursor: pointer;
+    }
+    .rotation-tools {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rotation-buttons {
+      display: flex;
+      gap: 4px;
+    }
+    .rotation-tools button {
+      flex: 1;
+      padding: 4px;
+      font-size: 10px;
+      background: rgba(8, 40, 40, 0.8);
+      border: 1px solid #0ff;
+      color: #0ff;
+      cursor: pointer;
+    }
+    .rotation-tools button.active {
+      background: #0ff;
+      color: #000;
+    }
+    .rotation-tools label span.value {
+      font-size: 9px;
+      color: #8ef9ff;
+    }
+    .player-scale {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .player-scale label span.value {
+      font-size: 9px;
+      color: #8ef9ff;
+    }
+    #planes-panel label,
+    #scene-panel label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #planes-panel label.inline,
+    #scene-panel label.inline {
+      flex-direction: row;
+      align-items: center;
+      font-size: 9px;
+      gap: 6px;
+    }
+    #planes-panel input[type="range"],
+    #scene-panel input[type="range"] {
+      width: 100%;
+    }
+    #scene-panel input[type="text"] {
+      padding: 4px;
+      font-size: 10px;
+      border: 1px solid rgba(0, 255, 255, 0.4);
+      background: rgba(0, 10, 20, 0.8);
+      color: #fff;
+    }
+    #scene-panel .scene-base button {
+      width: 100%;
+      padding: 6px;
+      font-size: 10px;
+      border: 1px solid #0ff;
+      background: rgba(8, 40, 40, 0.8);
+      color: #0ff;
+      cursor: pointer;
+    }
+    #scene-panel #btn-base-plane.active {
+      background: #0ff;
+      color: #000;
+    }
+    #scene-panel .scene-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    #scene-panel button#btn-run-scene,
+    #scene-panel button#btn-save-scene {
+      padding: 6px;
+      font-size: 10px;
+      background: rgba(0, 60, 90, 0.9);
+      border: 1px solid #0ff;
+      color: #0ff;
+      cursor: pointer;
+    }
+    #scene-panel button#btn-run-scene.active {
+      background: #0ff;
+      color: #000;
+    }
+    #scene-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #scene-list button {
+      padding: 4px;
+      font-size: 10px;
+      border: 1px solid rgba(0, 255, 255, 0.3);
+      background: rgba(10, 40, 40, 0.7);
+      color: #fff;
+      cursor: pointer;
+      text-align: left;
+    }
+    #scene-list button.active {
+      background: #0ff;
+      color: #000;
+    }
+    #scene-panel .file-input {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px;
+      align-items: center;
+    }
+    #scene-panel .file-input button {
+      padding: 4px 6px;
+      font-size: 10px;
+      border: 1px solid rgba(0, 255, 255, 0.4);
+      background: rgba(0, 80, 90, 0.8);
+      color: #0ff;
+      cursor: pointer;
+    }
+    #scene-panel #save-status {
+      min-height: 14px;
+      font-size: 9px;
+      color: #8ef9ff;
+      margin: 0;
+    }
+    #scene-panel #save-status.error {
+      color: #ff8a8a;
+    }
+    #scene-panel #save-status.success {
+      color: #8ef9ff;
+    }
+    #handle-layer,
+    #object-handle-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #object-handle-layer {
+      z-index: 11;
+    }
+    .handle {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #000;
+      background: #fff57a;
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+      position: absolute;
+      transform: translate(-50%, -50%);
+      cursor: crosshair;
+      pointer-events: auto;
+    }
+    .handle.object-handle {
+      background: #8ed1ff;
+    }
+    .handle.object-scale-handle {
+      border-radius: 4px;
+      width: 18px;
+      height: 18px;
+      background: #ffb347;
+      border-color: #331600;
+      cursor: nwse-resize;
+    }
+    .handle.hover {
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+      background: #fffab5;
+    }
+    .handle.dragging {
+      cursor: grabbing;
+    }
+    .handle.inactive {
+      background: #12a7cc;
+    }
+    #objects-panel {
+      left: 12px;
+      bottom: 12px;
+      width: 320px;
+      max-height: 72vh;
+    }
+    #pathfinding-panel {
+      left: 12px;
+      bottom: 200px;
+      width: 230px;
+      font-size: 9px;
+    }
+    #pathfinding-panel .panel-body {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #pathfinding-panel .path-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #pathfinding-panel .path-label {
+      opacity: 0.65;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    #pathfinding-panel .path-value {
+      font-weight: bold;
+      color: #8ef9ff;
+    }
+    #pathfinding-panel .path-status {
+      font-size: 8px;
+      opacity: 0.75;
+    }
+    #objects-panel .object-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #objects-panel .object-actions button,
+    #objects-panel button.danger {
+      flex: 1;
+      padding: 6px;
+      font-size: 10px;
+      background: rgba(0, 60, 90, 0.9);
+      border: 1px solid #0ff;
+      color: #0ff;
+      cursor: pointer;
+    }
+    #objects-panel button.danger {
+      background: rgba(120, 25, 25, 0.8);
+      color: #ffb4b4;
+    }
+    #objects-panel .object-actions button.active {
+      background: #0ff;
+      color: #000;
+    }
+    #objects-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #objects-list button {
+      padding: 4px;
+      font-size: 9px;
+      text-align: left;
+      border: 1px solid rgba(0, 255, 255, 0.3);
+      background: rgba(10, 40, 40, 0.7);
+      color: #fff;
+      cursor: pointer;
+    }
+    #objects-list button.active {
+      background: #0ff;
+      color: #000;
+    }
+    #object-form label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 6px;
+    }
+    #object-form input,
+    #object-form select {
+      padding: 4px;
+      font-size: 10px;
+      border: 1px solid rgba(0, 255, 255, 0.4);
+      background: rgba(0, 10, 20, 0.8);
+      color: #fff;
+    }
+    #object-form .file-input {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px;
+      align-items: center;
+    }
+    #object-form .file-input button {
+      padding: 4px 6px;
+      font-size: 10px;
+      border: 1px solid rgba(0, 255, 255, 0.4);
+      background: rgba(0, 80, 90, 0.8);
+      color: #0ff;
+      cursor: pointer;
+    }
+    #object-form .inline-inputs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+    #object-form .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      margin-bottom: 4px;
+    }
+    #object-form .checkbox-row input[type="checkbox"] {
+      width: auto;
+    }
+    #objects-panel .hint {
+      margin: 0;
+      font-size: 9px;
+      color: #8ef9ff;
+    }
+    #detour-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+    #detour-overlay.active {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+    #mask-editor {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.68);
+    }
+    #mask-editor.visible {
+      display: flex;
+    }
+    .mask-editor-panel {
+      width: 80vw;
+      max-width: 960px;
+      max-height: 85vh;
+      background: #07131a;
+      border: 1px solid #0ff;
+      box-shadow: 0 0 20px rgba(0, 255, 255, 0.35);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: #e0fbff;
+    }
+    .mask-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .mask-toolbar button {
+      padding: 6px 10px;
+      font-size: 11px;
+      border: 1px solid #0ff;
+      background: rgba(0, 60, 90, 0.9);
+      color: #0ff;
+      cursor: pointer;
+    }
+    .mask-toolbar button.danger {
+      border-color: #ff7070;
+      color: #ffb3b3;
+    }
+    .mask-toolbar label {
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #mask-zoom-slider {
+      width: 150px;
+    }
+    #mask-brush-slider {
+      width: 120px;
+    }
+    .mask-canvas-wrapper {
+      flex: 1;
+      overflow: auto;
+      background: #0f1b26;
+      border: 1px solid rgba(0, 255, 255, 0.2);
+      padding: 8px;
+    }
+    #mask-editor-canvas {
+      image-rendering: pixelated;
+      transform-origin: top left;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background-image: repeating-conic-gradient(#16212d 0deg 90deg, #101a24 90deg 180deg);
+      background-size: 16px 16px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="handle-layer"></div>
+    <div id="object-handle-layer"></div>
+    <canvas id="detour-overlay"></canvas>
+    <div id="hud" data-panel="hud" data-panel-draggable="true">
+      <div class="hud-header" data-panel-drag-handle>
+        <h1 id="hud-title">Prototype 3D</h1>
+      </div>
+      <div class="hud-body">
+        <div class="history-buttons">
+          <button id="btn-undo" disabled>UNDO</button>
+          <button id="btn-redo" disabled>REDO</button>
+        </div>
+        <p>Souris: déplacer le curseur<br>Click: fixer la cible<br>Drag droit: orbiter (OrbitControls)</p>
+        <p class="coords" id="coords">x: 0 y: 0 z: 0</p>
+      </div>
+    </div>
+    <div id="planes-panel" class="tool-panel" data-panel="planes">
+      <div class="panel-header" data-panel-drag-handle>
+        <span class="panel-title">Plans walkables</span>
+        <div class="panel-controls">
+          <button class="panel-btn panel-collapse" title="Réduire"></button>
+        </div>
+      </div>
+      <div class="panel-body">
+      <div id="planes-list"></div>
+      <div class="add-buttons">
+        <button id="btn-add-plane">Ajouter un plan adjacent</button>
+        <button id="btn-add-plane-free">Ajouter un plan libre</button>
+      </div>
+      <button id="btn-delete-plane" class="danger">Supprimer ce plan</button>
+      <label>Nom
+        <input type="text" id="plane-name-input" placeholder="Plan 1">
+      </label>
+      <label>Hauteur
+        <input type="range" id="plane-height" min="-200" max="200" value="0" step="1">
+        <span id="plane-height-value">0</span>
+      </label>
+      <label>Priorité
+        <input type="number" id="plane-priority" value="0" step="1">
+      </label>
+      <label class="inline">
+        <input type="checkbox" id="plane-limit-lateral" checked>
+        Limiter déplacement latéral (>80°)
+      </label>
+      <label>Vitesse de déplacement
+        <input type="number" id="plane-run-speed" value="1.6" step="0.1" min="0.2" max="5">
+      </label>
+      <div class="rotation-tools">
+        <div class="rotation-buttons">
+          <button id="btn-rotate-x">Rotation X</button>
+          <button id="btn-rotate-y">Rotation Y</button>
+          <button id="btn-reset-rotation">Reset rotation</button>
+        </div>
+        <label>Angle X
+          <input type="range" id="rotation-x-slider" min="-90" max="90" value="0" step="1">
+          <span class="value" id="rotation-x-value">0°</span>
+        </label>
+        <label>Angle Y
+          <input type="range" id="rotation-y-slider" min="-90" max="90" value="0" step="1">
+          <span class="value" id="rotation-y-value">0°</span>
+        </label>
+      </div>
+      </div>
+    </div>
+    <div id="scene-panel" class="tool-panel" data-panel="scene">
+      <div class="panel-header" data-panel-drag-handle>
+        <span class="panel-title">Scène</span>
+        <div class="panel-controls">
+          <button class="panel-btn panel-collapse" title="Réduire"></button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <label>Nom de la scène
+          <input type="text" id="scene-name-input" placeholder="Nom de la scène">
+        </label>
+        <label>Image de fond
+          <div class="file-input">
+            <input type="text" id="scene-background-input" placeholder="assets/bg-exterieur.png">
+            <button type="button" id="scene-background-browse">Choisir</button>
+          </div>
+          <input type="file" id="scene-background-file" accept="image/*" hidden>
+        </label>
+        <button id="btn-new-scene">Nouvelle scène</button>
+        <div id="scene-list" class="scene-list"></div>
+        <button id="btn-delete-scene" class="danger">Supprimer cette scène</button>
+        <div class="scene-base">
+          <button id="btn-base-plane">Plan de base</button>
+        </div>
+        <div class="player-scale">
+          <label>Zoom perso (plan de base)
+            <input type="range" id="player-scale-slider" min="0.3" max="1.5" value="0.6" step="0.05">
+            <span class="value" id="player-scale-value">0.6×</span>
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="camera-lock-toggle" checked>
+            Verrouiller la caméra
+          </label>
+          <label>Inclinaison globale
+            <input type="range" id="base-tilt-slider" min="60" max="90" value="82" step="1">
+            <span class="value" id="base-tilt-value">82°</span>
+          </label>
+        </div>
+        <div class="scene-actions">
+          <button id="btn-run-scene">RUN SCENE</button>
+          <button id="btn-save-scene">SAUVER</button>
+          <p id="save-status" class="status"></p>
+        </div>
+      </div>
+    </div>
+    <div id="objects-panel" class="tool-panel" data-panel="objects">
+      <div class="panel-header" data-panel-drag-handle>
+        <span class="panel-title">Objets</span>
+        <div class="panel-controls">
+          <button class="panel-btn panel-collapse" title="Réduire"></button>
+        </div>
+      </div>
+      <div class="panel-body">
+      <div class="object-actions">
+        <button id="btn-insert-object">Insérer objet</button>
+        <button id="btn-detour-object">Détourer objet</button>
+      </div>
+      <button id="btn-delete-object" class="danger">Supprimer cet objet</button>
+      <div id="objects-list"></div>
+      <div id="object-form">
+        <label>ID
+          <input type="text" id="object-id-input" placeholder="id_unique">
+        </label>
+        <label>Nom
+          <input type="text" id="object-name-input" placeholder="Nom de l'objet">
+        </label>
+        <label>Type
+          <input type="text" id="object-type-input" placeholder="door, pickup, ...">
+        </label>
+        <label>Plan associé
+          <select id="object-plane-select"></select>
+        </label>
+        <label>Sprite / image
+          <div class="file-input">
+            <input type="text" id="object-sprite-input" placeholder="assets/objet.png ou data URI">
+            <button type="button" id="object-sprite-browse">Choisir</button>
+          </div>
+          <input type="file" id="object-sprite-file" accept="image/*" hidden>
+          <button type="button" id="btn-edit-sprite">Éditer le masque</button>
+          <div class="hint">Le polygone de détourage sert à l'image. La zone de collision reste éditable sur la scène.</div>
+        </label>
+        <div class="checkbox-row">
+          <input type="checkbox" id="object-sprite-hidden">
+          <label for="object-sprite-hidden">Objet invisible (sans sprite)</label>
+        </div>
+        <label>Offset sprite (x / y / z)
+          <div class="inline-inputs">
+            <input type="number" id="object-sprite-offset-x" value="0" step="1">
+            <input type="number" id="object-sprite-offset-y" value="0" step="1">
+            <input type="number" id="object-sprite-offset-z" value="0" step="1">
+          </div>
+        </label>
+        <label>Taille (width / height)
+          <div class="inline-inputs">
+            <input type="number" id="object-width-input" value="80" step="1">
+            <input type="number" id="object-height-input" value="80" step="1">
+          </div>
+        </label>
+        <label>Position nom (x / y)
+          <div class="inline-inputs">
+            <input type="number" id="object-name-pos-x" value="0" step="1">
+            <input type="number" id="object-name-pos-y" value="0" step="1">
+          </div>
+        </label>
+        <div class="checkbox-row">
+          <input type="checkbox" id="object-locked-input">
+          <label for="object-locked-input">Verrouillé</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="object-name-visible-input" checked>
+          <label for="object-name-visible-input">Nom visible</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="object-nearby-input">
+          <label for="object-nearby-input">Interaction proche uniquement</label>
+        </div>
+        <p class="hint">Sélectionne un objet pour éditer son polygone sur la scène.</p>
+      </div>
+      </div>
+    </div>
+    <div id="pathfinding-panel" class="tool-panel" data-panel="pathfinding">
+      <div class="panel-header" data-panel-drag-handle>
+        <span class="panel-title">Pathfinding</span>
+        <div class="panel-controls">
+          <button class="panel-btn panel-collapse" title="Réduire"></button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="path-row">
+          <span class="path-label">Mode</span>
+          <span class="path-value" id="pathfinding-mode">idle</span>
+        </div>
+        <div class="path-row">
+          <span class="path-label">Cible</span>
+          <span class="path-value" id="pathfinding-target">-</span>
+        </div>
+        <div class="path-row">
+          <span class="path-label">Chemin</span>
+          <span class="path-value" id="pathfinding-length">0</span>
+        </div>
+        <div class="path-row">
+          <span class="path-label">Vitesse</span>
+          <span class="path-value" id="pathfinding-speed">0</span>
+        </div>
+        <div class="path-row">
+          <span class="path-label">Anim</span>
+          <span class="path-value" id="pathfinding-anim">idle</span>
+        </div>
+        <p class="path-status" id="pathfinding-status">Active uniquement en mode RUN.</p>
+      </div>
+    </div>
+  </div>
+  <div id="mask-editor">
+    <div class="mask-editor-panel">
+      <div class="mask-toolbar">
+        <button id="mask-apply">Sauver</button>
+        <button id="mask-cancel" class="danger">Annuler</button>
+        <button id="mask-tool-toggle">Outil: pinceau</button>
+        <label>Zoom
+          <input type="range" id="mask-zoom-slider" min="1" max="6" step="0.5" value="2">
+        </label>
+        <label>Taille pinceau
+          <input type="range" id="mask-brush-slider" min="1" max="32" step="1" value="10">
+          <span id="mask-brush-value">10px</span>
+        </label>
+        <span id="mask-tool-hint">X pour basculer pinceau / gomme</span>
+      </div>
+      <div class="mask-canvas-wrapper">
+        <canvas id="mask-editor-canvas" width="64" height="64"></canvas>
+      </div>
+    </div>
+  </div>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="js/proto-3d.js"></script>
+</body>
+</html>

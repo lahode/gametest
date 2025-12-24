@@ -1,0 +1,263 @@
+{
+  "sceneId": "sc-ne-2",
+  "updatedAt": "2025-12-24T01:57:17.104Z",
+  "scene": {
+    "id": "sc-ne-2",
+    "name": "Scène 2",
+    "background": "assets/bg-exterieur.png"
+  },
+  "camera": {
+    "mode": "perspective",
+    "fov": 40,
+    "position": {
+      "x": 0,
+      "y": 60.00000000000002,
+      "z": 360
+    },
+    "target": {
+      "x": 0,
+      "y": 60,
+      "z": 0
+    },
+    "locked": true
+  },
+  "player": {
+    "zoom": 0.6
+  },
+  "basePlane": {
+    "tilt": 82,
+    "height": 0
+  },
+  "nextPlanePriority": 9,
+  "planes": [
+    {
+      "id": 1,
+      "name": "Plan 1",
+      "priority": 1,
+      "height": 0,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": -60
+        },
+        {
+          "x": 60,
+          "z": -60
+        },
+        {
+          "x": 60,
+          "z": 60
+        },
+        {
+          "x": -60,
+          "z": 60
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Plan 2",
+      "priority": 2,
+      "height": 0,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": 59.999999999999986
+        },
+        {
+          "x": -60,
+          "z": -59.999999999999986
+        },
+        {
+          "x": -150,
+          "z": -59.999999999999986
+        },
+        {
+          "x": -150,
+          "z": 59.999999999999986
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Plan 3",
+      "priority": 3,
+      "height": 0,
+      "rotationX": 43.400000000000006,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": -96.11237603066016,
+        "y": 59.99999999999997
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": -59.99999999999997
+        },
+        {
+          "x": -150,
+          "z": -59.99999999999997
+        },
+        {
+          "x": -150,
+          "z": -149.99999999999997
+        },
+        {
+          "x": -60,
+          "z": -149.99999999999997
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Plan 5",
+      "priority": 5,
+      "height": 62.445592182914126,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -150,
+          "z": -116.70097368200402
+        },
+        {
+          "x": -60,
+          "z": -116.70097368200402
+        },
+        {
+          "x": 120.31378017637974,
+          "z": -116.70097368200402
+        },
+        {
+          "x": 120.31378017637974,
+          "z": -206.70097368200402
+        },
+        {
+          "x": 78.09313372252936,
+          "z": -214.91762945327042
+        },
+        {
+          "x": -60,
+          "z": -206.70097368200402
+        },
+        {
+          "x": -150,
+          "z": -206.70097368200402
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Plan 8",
+      "priority": 8,
+      "height": 62.44559218291412,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": 78.09313372252936,
+          "z": -214.9176294532704
+        },
+        {
+          "x": -60,
+          "z": -206.700973682004
+        },
+        {
+          "x": -65.34562018410978,
+          "z": -296.5420797796431
+        },
+        {
+          "x": -99.40509943240491,
+          "z": -868.9623384939277
+        },
+        {
+          "x": 38.68803429012444,
+          "z": -877.1789942651941
+        },
+        {
+          "x": 72.74751353841958,
+          "z": -304.7587355509095
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "obj_2",
+      "name": "Objet 1",
+      "type": "generic",
+      "planeId": 1,
+      "polygon": [
+        {
+          "x": -20,
+          "z": 20
+        },
+        {
+          "x": 20,
+          "z": 20
+        },
+        {
+          "x": 20,
+          "z": -20
+        },
+        {
+          "x": -20,
+          "z": -20
+        }
+      ],
+      "sprite": "",
+      "spriteHidden": false,
+      "spriteOffset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "width": 19.570301511069694,
+      "height": 64.50686239336447,
+      "autoSize": {
+        "width": true,
+        "height": true
+      },
+      "namePos": {
+        "x": 0,
+        "y": -60
+      },
+      "nameVisible": true,
+      "locked": false,
+      "nearby": false,
+      "detourPolygon": null,
+      "detourData": null,
+      "fixedScreenSizePx": null
+    }
+  ]
+}

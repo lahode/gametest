@@ -1,0 +1,10 @@
+{
+  "name": "jeu-triptrap-retro",
+  "version": "1.0.0",
+  "description": "Static TripTrap game and editor server",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {}
+}

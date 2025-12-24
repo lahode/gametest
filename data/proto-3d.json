@@ -1,0 +1,243 @@
+{
+  "sceneId": "exterieur",
+  "updatedAt": "2025-12-24T00:11:25.583Z",
+  "scene": {
+    "id": "exterieur",
+    "name": "exterieur",
+    "background": "assets/bg-exterieur.png"
+  },
+  "camera": {
+    "mode": "perspective",
+    "fov": 40,
+    "position": {
+      "x": 0,
+      "y": 60.00000000000002,
+      "z": 360
+    },
+    "target": {
+      "x": 0,
+      "y": 60,
+      "z": 0
+    },
+    "locked": true
+  },
+  "player": {
+    "zoom": 0.6
+  },
+  "basePlane": {
+    "tilt": 82,
+    "height": 0
+  },
+  "nextPlanePriority": 6,
+  "planes": [
+    {
+      "id": 1,
+      "name": "Plan 1",
+      "priority": 1,
+      "height": 0,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": -60
+        },
+        {
+          "x": 60,
+          "z": -60
+        },
+        {
+          "x": 60,
+          "z": 60
+        },
+        {
+          "x": -60,
+          "z": 60
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Plan 2",
+      "priority": 2,
+      "height": 0,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": 59.999999999999986
+        },
+        {
+          "x": -60,
+          "z": -59.999999999999986
+        },
+        {
+          "x": -150,
+          "z": -59.999999999999986
+        },
+        {
+          "x": -150,
+          "z": 59.999999999999986
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Plan 3",
+      "priority": 3,
+      "height": 0,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -60,
+          "z": -59.99999999999997
+        },
+        {
+          "x": -150,
+          "z": -59.99999999999997
+        },
+        {
+          "x": -150,
+          "z": -149.99999999999997
+        },
+        {
+          "x": -60,
+          "z": -149.99999999999997
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Plan 4",
+      "priority": 4,
+      "height": 3.587628230116799e-15,
+      "rotationX": 90,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": -98.39390288779956,
+        "y": 149.99999999999994
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": -150,
+          "z": -149.99999999999994
+        },
+        {
+          "x": -60,
+          "z": -149.99999999999994
+        },
+        {
+          "x": -60,
+          "z": -263.53754210686293
+        },
+        {
+          "x": -150,
+          "z": -263.53754210686293
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Plan 5",
+      "priority": 5,
+      "height": 114.65334053550377,
+      "rotationX": 0,
+      "rotationY": 0,
+      "rotationPivot": {
+        "x": 0,
+        "y": 0
+      },
+      "limitLateral": true,
+      "runSpeed": 1.6,
+      "polygon": [
+        {
+          "x": 17.64140696671231,
+          "z": -134.04333906224355
+        },
+        {
+          "x": -150,
+          "z": -134.04333906224355
+        },
+        {
+          "x": -150,
+          "z": -44.04333906224355
+        },
+        {
+          "x": 17.64140696671231,
+          "z": -44.04333906224355
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "obj_1",
+      "name": "Objet 1",
+      "type": "generic",
+      "planeId": 1,
+      "polygon": [
+        {
+          "x": -20,
+          "z": 20
+        },
+        {
+          "x": 20,
+          "z": 20
+        },
+        {
+          "x": 20,
+          "z": -20
+        },
+        {
+          "x": -20,
+          "z": -20
+        }
+      ],
+      "sprite": "",
+      "spriteHidden": true,
+      "spriteOffset": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "width": 19.570301511069694,
+      "height": 64.50686239336447,
+      "autoSize": {
+        "width": false,
+        "height": false
+      },
+      "namePos": {
+        "x": 0,
+        "y": -60
+      },
+      "nameVisible": true,
+      "locked": false,
+      "nearby": false,
+      "detourPolygon": null,
+      "detourData": null,
+      "fixedScreenSizePx": null
+    }
+  ]
+}

@@ -236,3 +236,500 @@ button:hover {
   line-height: 32px ;  
   margin: 0 auto;
 }
+
+#editor-header {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.8);
+  border: 1px solid #555;
+  padding: 6px 12px;
+  z-index: 25;
+}
+
+.editor-title {
+  text-align: center;
+}
+
+.editor-title h1 {
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+.editor-room {
+  font-size: 10px;
+  color: #0ff;
+}
+
+.icon-button {
+  background: none;
+  border: 1px solid #666;
+  color: #fff;
+  font-size: 14px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+#editor-menu {
+  position: absolute;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 360px;
+  max-width: 90vw;
+  background: rgba(0, 0, 0, 0.95);
+  border: 1px solid #555;
+  padding: 12px;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#editor-menu.open {
+  display: flex;
+}
+
+#editor-menu textarea {
+  width: 100%;
+  height: 140px;
+  font-size: 10px;
+  background: #111;
+  color: #0f0;
+  border: 1px solid #444;
+  padding: 4px;
+  resize: vertical;
+}
+
+.menu-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.editor-scene-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+}
+
+.editor-scene-controls select {
+  width: 100%;
+  font-size: 10px;
+  padding: 4px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #444;
+}
+
+.editor-scene-controls .scene-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.editor-horizon-control {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+}
+
+.editor-horizon-control input {
+  width: 100%;
+  font: inherit;
+  font-size: 10px;
+  padding: 2px 4px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #444;
+}
+
+.editor-actions .primary,
+.editor-scene-controls .primary,
+#editor-create-panel .primary {
+  background: #0a0;
+  border-color: #5f5;
+  color: #fff;
+}
+
+.editor-status {
+  font-size: 9px;
+  min-height: 12px;
+  color: #ccc;
+}
+
+.editor-status.ok {
+  color: #6f6;
+}
+
+.editor-status.error {
+  color: #f66;
+}
+
+#editor-info-panel {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 260px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid #444;
+  padding: 10px;
+  z-index: 20;
+  font-size: 10px;
+}
+
+#editor-selection-details {
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid #333;
+  padding: 6px;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+#editor-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+
+#editor-selection-details {
+  background: rgba(20, 20, 20, 0.9);
+  border: 1px solid #333;
+  padding: 6px;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+#editor-selection-details .points-list {
+  max-height: 120px;
+  overflow-y: auto;
+  margin-top: 4px;
+  border-top: 1px solid #222;
+  padding-top: 4px;
+  font-family: monospace;
+}
+
+.walkzone-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.walkzone-controls .wide {
+  grid-column: span 2;
+}
+
+.walkzone-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.walkzone-controls input {
+  font: inherit;
+  font-size: 10px;
+  padding: 2px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #333;
+}
+
+.walkzone-controls select {
+  font: inherit;
+  font-size: 10px;
+  padding: 2px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #333;
+}
+
+#editor-zones-toggle {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  padding: 6px 12px;
+  font-size: 10px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  border: 1px solid #444;
+  cursor: pointer;
+  z-index: 20;
+}
+
+#editor-zones-panel {
+  position: absolute;
+  top: 60px;
+  left: 20px;
+  width: 220px;
+  max-height: 70vh;
+  background: rgba(0, 0, 0, 0.9);
+  border: 1px solid #444;
+  padding: 8px;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 20;
+}
+
+#editor-zones-panel.open {
+  display: flex;
+}
+
+#editor-create-walkzone {
+  position: absolute;
+  top: 60px;
+  left: 20px;
+  padding: 6px 12px;
+  font-size: 10px;
+  background: rgba(0, 20, 40, 0.9);
+  color: #fff;
+  border: 1px solid #0af;
+  cursor: pointer;
+  z-index: 20;
+}
+
+#editor-create-panel {
+  position: absolute;
+  top: 140px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280px;
+  max-width: 90vw;
+  background: rgba(0, 0, 0, 0.95);
+  border: 1px solid #0af;
+  padding: 10px;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+}
+
+#editor-create-panel.open {
+  display: flex;
+}
+
+#editor-create-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#editor-create-panel input,
+#editor-create-panel select {
+  font: inherit;
+  font-size: 10px;
+  padding: 2px 4px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #333;
+}
+
+#editor-create-panel .panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+#editor-create-panel .panel-header button {
+  background: none;
+  border: 1px solid #555;
+  color: #fff;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+#editor-create-panel .panel-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#editor-create-panel .panel-actions .primary {
+  flex: 1;
+}
+
+#editor-create-panel .hint {
+  font-size: 8px;
+  color: #bbb;
+}
+
+#editor-creation-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid #0af;
+  font-size: 10px;
+  color: #0ff;
+  z-index: 30;
+  display: none;
+}
+
+#editor-creation-hint.visible {
+  display: block;
+}
+
+.zones-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+#editor-polygons-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.editor-list-item {
+  text-align: left;
+  padding: 4px;
+  font-size: 9px;
+  border: 1px solid #444;
+  background: #111;
+  color: #fff;
+}
+
+.editor-list-item.active {
+  border-color: #0ff;
+  background: #033;
+}
+
+#editor-context-menu {
+  position: fixed;
+  z-index: 50;
+  background: #111;
+  border: 1px solid #555;
+  padding: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+#editor-context-menu button {
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 9px;
+  background: #400;
+  border: 1px solid #a00;
+  color: #fff;
+}
+
+#editor-name-editor {
+  position: fixed;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.9);
+  border: 1px solid #999;
+  padding: 4px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+#editor-name-editor input {
+  background: #fff;
+  color: #000;
+  border: 1px solid #333;
+  font-size: 10px;
+  padding: 2px 4px;
+  font-family: "Press Start 2P", monospace;
+  min-width: 110px;
+}
+
+#editor-name-editor button {
+  font-size: 9px;
+  padding: 2px 6px;
+  background: #0a0;
+  border: 1px solid #5f5;
+  color: #fff;
+}
+
+#editor-info-panel #editor-selection-details {
+  margin-top: 6px;
+}
+
+#editor-exit-run {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  padding: 8px 14px;
+  font-size: 10px;
+  background: rgba(0,0,0,0.85);
+  border: 1px solid #fff;
+  color: #fff;
+  z-index: 40;
+  display: none;
+}
+
+#editor-exit-run.visible {
+  display: block;
+}
+
+body.editor-running #editor-menu,
+body.editor-running #editor-info-panel,
+body.editor-running #editor-zones-panel,
+body.editor-running #editor-zones-toggle {
+  display: none !important;
+}
+
+body.editor-running #editor-exit-run {
+  display: block;
+}
+
+body.editor-running #editor-overlay {
+  display: none;
+}
+
+body.editor-dirty #editor-header {
+  box-shadow: 0 0 10px rgba(255, 80, 80, 0.8);
+}
+body.editor-layout {
+  display: block;
+  height: auto;
+  padding: 20px 320px 20px 20px;
+}
+
+body.editor-layout #game-container {
+  display: inline-block;
+}
+#editor-header .editor-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.editor-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+}
+
+.editor-history {
+  display: flex;
+  gap: 4px;
+}

@@ -6,33 +6,59 @@
       "frameHeight": 128,
       "animations": {
         "idle": {
-          "frames": [0],
+          "frames": [
+            0
+          ],
           "fps": 2
         },
         "talk": {
-          "frames": [1, 2],
+          "frames": [
+            1,
+            2
+          ],
           "fps": 6
         },
         "walk": {
-          "frames": [3, 4],
+          "frames": [
+            3,
+            4
+          ],
           "fps": 6
         },
         "disco": {
-          "frames": [5, 6],
+          "frames": [
+            5,
+            6
+          ],
           "fps": 6
         },
         "walkDown": {
-          "frames": [7, 8],
+          "frames": [
+            7,
+            8
+          ],
           "fps": 6
-        }        
+        }
       }
     }
   },
   "characters": [
-    { "id": "aurele", "name": "Aurèle" },
-    { "id": "nico", "name": "Nico" },
-    { "id": "gian", "name": "Gian" },
-    { "id": "khoa", "name": "Khoa" }
+    {
+      "id": "aurele",
+      "name": "Aurèle"
+    },
+    {
+      "id": "nico",
+      "name": "Nico"
+    },
+    {
+      "id": "gian",
+      "name": "Gian"
+    },
+    {
+      "id": "khoa",
+      "name": "Khoa"
+    }
   ],
   "items": [
     {
@@ -46,6 +72,175 @@
       "description": "Il y a la clé de la porte d'une chambre."
     }
   ],
+  "cutscenes": {
+    "intro_exterieur": [
+      {
+        "type": "setPlayerState",
+        "x": -100,
+        "y": 420,
+        "anim": "walk",
+        "facing": 1
+      },
+      {
+        "type": "setupExtras",
+        "layout": "line",
+        "spacing": 80,
+        "y": 420,
+        "anim": "walk",
+        "visible": true
+      },
+      {
+        "type": "moveGroup",
+        "targetX": 400,
+        "speed": 120
+      },
+      {
+        "type": "setPlayerState",
+        "anim": "idle"
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Voilà, qui entre le premier ?"
+      },
+      {
+        "type": "setPlayerState",
+        "facing": -1
+      },
+      {
+        "type": "dialog",
+        "speaker": "friends_mid",
+        "text": "Vas-y toi ! Nous finalement on a un autre truc prévu."
+      },
+      {
+        "type": "setFacing",
+        "target": "extras",
+        "facing": -1
+      },
+      {
+        "type": "moveExtras",
+        "direction": "left",
+        "speed": 120,
+        "exitX": -120
+      },
+      {
+        "type": "setPlayerState",
+        "facing": 1,
+        "anim": "idle"
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "J'aurais dû me douter que c'était un traquenard..."
+      },
+      {
+        "type": "setExtraVisible",
+        "value": false
+      }
+    ],
+    "finale_surprise": [
+      {
+        "type": "setPlayerState",
+        "anim": "idle",
+        "facing": 1
+      },
+      {
+        "type": "setExtraVisible",
+        "value": false
+      },
+      {
+        "type": "changeBackground",
+        "path": "assets/bg-chambre-dark.png"
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Aïe, c'est tout noir... Ouhou, il y a quelqu'un ?"
+      },
+      {
+        "type": "wait",
+        "duration": 2.5
+      },
+      {
+        "type": "setupExtras",
+        "layout": "finale",
+        "visible": true,
+        "anim": "idle"
+      },
+      {
+        "type": "changeBackground",
+        "path": "assets/bg-chambre-light.png"
+      },
+      {
+        "type": "dialog",
+        "speaker": "friends_group",
+        "text": "SURPRISE !!!!\\nJOYEUX ANNIVERSAIRE TRIP TRAP !!!"
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Ahh ! Quelle surprise les copains !"
+      },
+      {
+        "type": "dialog",
+        "speaker": "friends_mid",
+        "text": "On allait pas te laisser tout seul pour la fête ! Et maintenant DISCO !"
+      },
+      {
+        "type": "startDisco"
+      }
+    ],
+    "intro_cabanon_scene": [
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Hmmm on dirait qu'il n'y rien ici."
+      }
+    ],
+    "intro_cave_scene": [
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "J'ai peur du noir."
+      }
+    ],
+    "intro_cave_light_scene": [
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Je viens de réussir à entrer par la cave."
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Ça sent le mazout et je n'y vois presque rien."
+      }
+    ],
+    "intro_rez_scene": [
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "La maison a l'air vide."
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Je me sens courageux, mais j'ai quand même un gros doute..."
+      }
+    ],
+    "intro_etage_scene": [
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "J'arrive à l'étage d'Elliott."
+      },
+      {
+        "type": "dialog",
+        "speaker": "player",
+        "text": "Sa chambre n'est plus très loin."
+      }
+    ]
+  },
   "levels": [
     {
       "id": "exterieur",
@@ -59,10 +254,173 @@
       },
       "walkZones": [
         {
-          "x1": 150,
-          "x2": 750,
-          "y1": 350,
-          "y2": 420
+          "polygon": [
+            {
+              "x": 150,
+              "y": 350
+            },
+            {
+              "x": 279.3503480278422,
+              "y": 350
+            },
+            {
+              "x": 307.19257540603246,
+              "y": 335.03480278422273
+            },
+            {
+              "x": 464.96519721577727,
+              "y": 334.10672853828305
+            },
+            {
+              "x": 471.461716937355,
+              "y": 352.66821345707655
+            },
+            {
+              "x": 750,
+              "y": 350
+            },
+            {
+              "x": 750,
+              "y": 420
+            },
+            {
+              "x": 150,
+              "y": 420
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
+        },
+        {
+          "id": "pallier",
+          "name": "Pallier",
+          "polygon": [
+            {
+              "x": 309,
+              "y": 334
+            },
+            {
+              "x": 327,
+              "y": 292
+            },
+            {
+              "x": 462,
+              "y": 290
+            },
+            {
+              "x": 466,
+              "y": 334
+            },
+            {
+              "x": 309,
+              "y": 336
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 20,
+          "slopeAngle": 45,
+          "depthWeight": 1,
+          "mode": "escalier"
+        },
+        {
+          "id": "porte",
+          "name": "Porte",
+          "polygon": [
+            {
+              "x": 326,
+              "y": 291
+            },
+            {
+              "x": 246,
+              "y": 291
+            },
+            {
+              "x": 252,
+              "y": 278
+            },
+            {
+              "x": 490,
+              "y": 277
+            },
+            {
+              "x": 487,
+              "y": 290
+            },
+            {
+              "x": 328,
+              "y": 291
+            }
+          ],
+          "elevation": 20,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 0.8,
+          "mode": "plateforme"
+        },
+        {
+          "id": "echelle",
+          "name": "echelle",
+          "polygon": [
+            {
+              "x": 252,
+              "y": 277
+            },
+            {
+              "x": 252,
+              "y": 132
+            },
+            {
+              "x": 310,
+              "y": 133
+            },
+            {
+              "x": 311,
+              "y": 276
+            },
+            {
+              "x": 253,
+              "y": 277
+            }
+          ],
+          "elevation": 20,
+          "elevationDelta": 100,
+          "slopeAngle": 90,
+          "depthWeight": 0.15,
+          "mode": "echelle"
+        },
+        {
+          "id": "toit",
+          "name": "toit",
+          "polygon": [
+            {
+              "x": 120,
+              "y": 133
+            },
+            {
+              "x": 688,
+              "y": 132
+            },
+            {
+              "x": 687,
+              "y": 123
+            },
+            {
+              "x": 121,
+              "y": 121
+            },
+            {
+              "x": 120,
+              "y": 132
+            }
+          ],
+          "elevation": 80,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 0.8,
+          "mode": "plateforme"
         }
       ],
       "objects": [
@@ -77,9 +435,28 @@
           "name": "Porte de la maison",
           "nameVisible": true,
           "namePos": {
-            "xPos": -20, 
-            "yPos": -80
-          }
+            "xPos": 77.57127143054089,
+            "yPos": -64.79408658922915
+          },
+          "polygon": [
+            {
+              "x": 350,
+              "y": 300
+            },
+            {
+              "x": 450,
+              "y": 300
+            },
+            {
+              "x": 450,
+              "y": 400
+            },
+            {
+              "x": 350,
+              "y": 400
+            }
+          ],
+          "nearby": false
         },
         {
           "id": "porte_cave",
@@ -92,12 +469,34 @@
           "name": "Trappe",
           "nameVisible": true,
           "namePos": {
-            "xPos": 20, 
+            "xPos": 20,
             "yPos": -80
           },
           "spriteClose": "assets/cave-door.png",
           "spriteCloseVisible": true,
-          "spriteOffset": { "x": 5, "y": -45 }
+          "spriteOffset": {
+            "x": 5,
+            "y": -45
+          },
+          "polygon": [
+            {
+              "x": 500,
+              "y": 325
+            },
+            {
+              "x": 620,
+              "y": 325
+            },
+            {
+              "x": 620,
+              "y": 425
+            },
+            {
+              "x": 500,
+              "y": 425
+            }
+          ],
+          "nearby": false
         },
         {
           "id": "boite_au_lettre",
@@ -109,9 +508,28 @@
           "name": "Boîte au lettre",
           "nameVisible": true,
           "namePos": {
-            "xPos": -100, 
+            "xPos": -100,
             "yPos": -80
-          }
+          },
+          "polygon": [
+            {
+              "x": 150,
+              "y": 325
+            },
+            {
+              "x": 200,
+              "y": 325
+            },
+            {
+              "x": 200,
+              "y": 425
+            },
+            {
+              "x": 150,
+              "y": 425
+            }
+          ],
+          "nearby": true
         },
         {
           "id": "cabanon",
@@ -124,9 +542,28 @@
           "nameVisible": true,
           "locked": "false",
           "namePos": {
-            "xPos": -100, 
+            "xPos": -100,
             "yPos": -80
-          }
+          },
+          "polygon": [
+            {
+              "x": 700,
+              "y": 325
+            },
+            {
+              "x": 750,
+              "y": 325
+            },
+            {
+              "x": 750,
+              "y": 425
+            },
+            {
+              "x": 700,
+              "y": 425
+            }
+          ],
+          "nearby": false
         }
       ],
       "actions": [
@@ -153,24 +590,33 @@
           "failureMessage": "Le code que je viens d'entrer doit être faux.",
           "unlockObjectId": "porte_cave",
           "transitionToLevel": "cave",
-          "transitionToLevelLight": "cave_light",          
+          "transitionToLevelLight": "cave_light",
           "onceOnSuccess": true
         },
         {
           "id": "porte_cave_open",
           "type": "useItem",
-          "objectId": "porte_cave",                  
+          "objectId": "porte_cave",
           "transitionToLevel": "cave",
-          "transitionToLevelLight": "cave_light"          
+          "transitionToLevelLight": "cave_light"
         },
         {
           "id": "go_cabanon",
           "type": "useItem",
-          "objectId": "cabanon",                  
-          "transitionToLevel": "cabanon"          
+          "objectId": "cabanon",
+          "transitionToLevel": "cabanon"
         }
       ],
-      "introText": "C'était une nuit mémorable, on devait avoir 9 ou 10 ans. Je m'en souviens comme si c'était hier..."
+      "introText": "C'était une nuit mémorable, on devait avoir 9 ou 10 ans. Je m'en souviens comme si c'était hier...",
+      "horizonY": 268.4408352668213,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "cabanon",
@@ -182,13 +628,32 @@
       },
       "walkZones": [
         {
-          "x1": 100,
-          "y1": 350,
-          "x2": 500,          
-          "y2": 420
+          "polygon": [
+            {
+              "x": 100,
+              "y": 350
+            },
+            {
+              "x": 500,
+              "y": 350
+            },
+            {
+              "x": 500,
+              "y": 420
+            },
+            {
+              "x": 100,
+              "y": 420
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
-      "objects": [        
+      "objects": [
         {
           "id": "traces",
           "type": "pickup",
@@ -199,7 +664,7 @@
           "name": "traces sur le mur",
           "nameVisible": true,
           "namePos": {
-            "xPos": -100, 
+            "xPos": -100,
             "yPos": -80
           }
         },
@@ -214,7 +679,7 @@
           "name": "extérieur",
           "nameVisible": true,
           "namePos": {
-            "xPos": -100, 
+            "xPos": -100,
             "yPos": -80
           }
         }
@@ -224,15 +689,13 @@
           "id": "intro_cabanon",
           "type": "cutscene",
           "trigger": "onEnterLevel",
-          "lines": [
-            "Hmmm on dirait qu'il n'y rien ici."            
-          ],
+          "sceneId": "intro_cabanon_scene",
           "once": true
         },
         {
           "id": "check_traces",
           "type": "pickup",
-          "objectId": "traces",              
+          "objectId": "traces",
           "message": "On dirait un truc écrit... 1..9..9..1   1991 ! c'est peut-être un code ?"
         },
         {
@@ -241,14 +704,26 @@
           "objectId": "exit_cabanon",
           "message": "Je vais dehors.",
           "transitionToLevel": "exterieur",
-          "spawn": { "x": 670, "y": 400 },
+          "spawn": {
+            "x": 670,
+            "y": 400
+          },
           "destinationToLevel": {
             "x": 670,
             "y": 400
-          },          
+          },
           "once": false
         }
-      ]      
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "cave",
@@ -261,15 +736,32 @@
       },
       "walkZones": [
         {
-          "x1": 120,
-          "y1": 220,
-          "x2": 210,          
-          "y2": 300
+          "polygon": [
+            {
+              "x": 120,
+              "y": 220
+            },
+            {
+              "x": 210,
+              "y": 220
+            },
+            {
+              "x": 210,
+              "y": 300
+            },
+            {
+              "x": 120,
+              "y": 300
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
-      "collisions": [
-        
-      ],
+      "collisions": [],
       "objects": [
         {
           "id": "escalier_exterieur",
@@ -282,7 +774,7 @@
           "name": "escalier",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -296,20 +788,17 @@
           "name": "boite à fusible",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         }
-
       ],
       "actions": [
         {
           "id": "intro_cave",
           "type": "cutscene",
           "trigger": "onEnterLevel",
-          "lines": [
-            "J'ai peur du noir."
-          ],
+          "sceneId": "intro_cave_scene",
           "once": true
         },
         {
@@ -318,7 +807,10 @@
           "objectId": "escalier_exterieur",
           "message": "Je vais dehors.",
           "transitionToLevel": "exterieur",
-          "spawn": { "x": 670, "y": 400 },
+          "spawn": {
+            "x": 670,
+            "y": 400
+          },
           "destinationToLevel": {
             "x": 670,
             "y": 400
@@ -332,8 +824,16 @@
           "message": "On dirait une boîte à fusibles. Je vais essayer de rétablir le courant.",
           "once": false
         }
-
-      ]
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "cave_light",
@@ -346,21 +846,39 @@
       },
       "walkZones": [
         {
-          "x1": 80,
-          "y1": 340,
-          "x2": 750,          
-          "y2": 430
+          "polygon": [
+            {
+              "x": 80,
+              "y": 340
+            },
+            {
+              "x": 750,
+              "y": 340
+            },
+            {
+              "x": 750,
+              "y": 430
+            },
+            {
+              "x": 80,
+              "y": 430
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
-      "collisions": [        
+      "collisions": [
         {
           "id": "caisse_cave",
           "x1": 145,
           "y1": 300,
-          "x2": 275,          
+          "x2": 275,
           "y2": 380
         }
-        
       ],
       "objects": [
         {
@@ -374,7 +892,7 @@
           "name": "escalier",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -389,21 +907,17 @@
           "name": "escalier",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         }
-
       ],
       "actions": [
         {
           "id": "intro_cave",
           "type": "cutscene",
           "trigger": "onEnterLevel",
-          "lines": [
-            "Je viens de réussir à entrer par la cave.",
-            "Ça sent le mazout et je n'y vois presque rien."
-          ],
+          "sceneId": "intro_cave_light_scene",
           "once": true
         },
         {
@@ -412,7 +926,10 @@
           "objectId": "escalier_exterieur_light",
           "message": "Je vais dehors.",
           "transitionToLevel": "exterieur",
-          "spawn": { "x": 670, "y": 400 },
+          "spawn": {
+            "x": 670,
+            "y": 400
+          },
           "destinationToLevel": {
             "x": 670,
             "y": 400
@@ -427,8 +944,16 @@
           "transitionToLevel": "rez",
           "once": false
         }
-
-      ]
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "rez",
@@ -441,10 +966,29 @@
       },
       "walkZones": [
         {
-          "x1": 60,
-          "y1": 320,
-          "x2": 700,          
-          "y2": 400
+          "polygon": [
+            {
+              "x": 60,
+              "y": 320
+            },
+            {
+              "x": 700,
+              "y": 320
+            },
+            {
+              "x": 700,
+              "y": 400
+            },
+            {
+              "x": 60,
+              "y": 400
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
       "objects": [
@@ -459,7 +1003,7 @@
           "name": "escalier",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -474,13 +1018,13 @@
           "name": "Porte d'entrée",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           },
           "sprite": "assets/key.png",
-          "spriteOffset": { 
-            "x": 91, 
-            "y": -78 
+          "spriteOffset": {
+            "x": 91,
+            "y": -78
           },
           "spriteVisible": true
         },
@@ -495,7 +1039,7 @@
           "name": "Cuisine",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         }
@@ -505,10 +1049,7 @@
           "id": "intro_rez",
           "type": "cutscene",
           "trigger": "onEnterLevel",
-          "lines": [
-            "La maison a l'air vide.",
-            "Je me sens courageux, mais j'ai quand même un gros doute..."
-          ],
+          "sceneId": "intro_rez_scene",
           "once": true
         },
         {
@@ -531,8 +1072,8 @@
         {
           "id": "check_boite",
           "type": "pickup",
-          "objectId": "porte_chambre",    
-          "requiredFlag": "cle_ramassee",      
+          "objectId": "porte_chambre",
+          "requiredFlag": "cle_ramassee",
           "message": "J'ai déjà pris la clé."
         },
         {
@@ -542,7 +1083,16 @@
           "message": "Beurk. Je ne rentre pas là dedans.",
           "once": false
         }
-      ]
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "etage",
@@ -555,10 +1105,29 @@
       },
       "walkZones": [
         {
-          "x1": 50,
-          "y1": 330,
-          "x2": 720,          
-          "y2": 400
+          "polygon": [
+            {
+              "x": 50,
+              "y": 330
+            },
+            {
+              "x": 720,
+              "y": 330
+            },
+            {
+              "x": 720,
+              "y": 400
+            },
+            {
+              "x": 50,
+              "y": 400
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
       "objects": [
@@ -573,7 +1142,7 @@
           "name": "Chambre d'Elliott",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -588,7 +1157,7 @@
           "name": "Chambre des parents",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -603,7 +1172,7 @@
           "name": "Cagibi",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         },
@@ -618,7 +1187,7 @@
           "name": "escalier",
           "nameVisible": true,
           "namePos": {
-            "xPos": 0, 
+            "xPos": 0,
             "yPos": -80
           }
         }
@@ -628,18 +1197,15 @@
           "id": "intro_etage",
           "type": "cutscene",
           "trigger": "onEnterLevel",
-          "lines": [
-            "J'arrive à l'étage d'Elliott.",
-            "Sa chambre n'est plus très loin."
-          ],
+          "sceneId": "intro_etage_scene",
           "once": true
         },
         {
           "id": "entre_chambre",
           "type": "useItem",
           "objectId": "porte_chambre",
-          "requiredItem":"cle_chambre",
-          "message": "Yes ! J'ai la clé. Je peux enfin entrer dans la chambre.",                                      
+          "requiredItem": "cle_chambre",
+          "message": "Yes ! J'ai la clé. Je peux enfin entrer dans la chambre.",
           "failureMessage": "Je n'ai pas la clé.",
           "unlockObjectId": "porte_chambre",
           "transitionToLevel": "chambre_elliott",
@@ -649,14 +1215,14 @@
           "id": "chambre_parents",
           "type": "useItem",
           "objectId": "porte_chambre_2",
-          "message": "C'est fermé, on dirait qu'ils sont occupés..",          
+          "message": "C'est fermé, on dirait qu'ils sont occupés..",
           "once": false
         },
         {
           "id": "cagibi",
           "type": "useItem",
           "objectId": "porte_chambre_3",
-          "message": "C'est fermé",          
+          "message": "C'est fermé",
           "once": false
         },
         {
@@ -665,14 +1231,26 @@
           "objectId": "escalier_etage2",
           "message": "Je redescend.",
           "transitionToLevel": "rez",
-          "spawn": { "x": 80, "y": 380 },
+          "spawn": {
+            "x": 80,
+            "y": 380
+          },
           "destinationToLevel": {
             "x": 80,
             "y": 380
           },
           "once": false
         }
-      ]
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     },
     {
       "id": "chambre_elliott",
@@ -685,10 +1263,29 @@
       },
       "walkZones": [
         {
-          "x1": 50,
-          "x2": 750,
-          "y1": 300,
-          "y2": 388
+          "polygon": [
+            {
+              "x": 50,
+              "y": 300
+            },
+            {
+              "x": 750,
+              "y": 300
+            },
+            {
+              "x": 750,
+              "y": 388
+            },
+            {
+              "x": 50,
+              "y": 388
+            }
+          ],
+          "elevation": 0,
+          "elevationDelta": 0,
+          "slopeAngle": 0,
+          "depthWeight": 1,
+          "mode": "sol"
         }
       ],
       "objects": [],
@@ -698,7 +1295,16 @@
           "type": "finale",
           "trigger": "onEnterLevel"
         }
-      ]
+      ],
+      "horizonY": 158,
+      "depthSettings": {
+        "scaleNear": 1.15,
+        "scaleFar": 0.65,
+        "scaleAbove": 0.45,
+        "elevationFactor": 0.0025,
+        "minScale": 0.4,
+        "maxScale": 1.4
+      }
     }
   ]
 }
