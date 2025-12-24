@@ -3483,6 +3483,29 @@ function clampPointToPolygon(plane, vector2) {
   }
 }
 
+function clampNavPointToWalkable(plane, vector2) {
+  if (!plane || !vector2) return vector2;
+  clampPointToPolygon(plane, vector2);
+  const obstacles = collectPlaneObstaclePolygons(plane);
+  if (!obstacles?.length) return vector2;
+  if (!isPointBlockedByObstacles(obstacles, vector2.x, vector2.y, NAV_POINT_TOLERANCE)) {
+    return vector2;
+  }
+  const grid = ensurePlaneNavGrid(plane);
+  if (!grid || !grid.walkableCount) return vector2;
+  let cell = resolveNavPointToGridCell(grid, vector2);
+  if (!cell || !isGridCellWalkable(grid, cell.col, cell.row)) {
+    cell = findNearestWalkableCell(grid, vector2);
+  }
+  if (!cell) return vector2;
+  const snapped = gridCellToNavPoint(grid, cell, plane);
+  if (snapped) {
+    vector2.x = snapped.x;
+    vector2.y = snapped.y;
+  }
+  return vector2;
+}
+
 function closestPointOnPolygonEdges(plane, point) {
   if (!plane || !plane.polygon?.length) return null;
   let bestPoint = null;
@@ -3752,6 +3775,7 @@ function triangulatePolygonWithHoles(outer = [], holes = []) {
 
 function collectPlaneObstaclePolygons(plane) {
   const polygons = [];
+  if (!Array.isArray(sceneObjects)) return polygons;
   sceneObjects.forEach(object => {
     if (!object || object.planeId !== plane.id) return;
     if (!object.polygon || object.polygon.length < 3) return;
@@ -3801,14 +3825,14 @@ function isPointBlockedByObstacles(obstacles = [], x, y, margin = 0) {
   return false;
 }
 
-function ensurePlaneNavGrid(plane) {
+function ensurePlaneNavGrid(plane, margin = NAV_GRID_OBSTACLE_MARGIN) {
   if (!plane || !plane.polygon?.length) return null;
-  const key = plane.id;
+  const key = `${plane.id}|${margin}`;
   const cached = planeNavGrids.get(key);
   if (cached && cached.buildId === navMeshBuildId) {
     return cached;
   }
-  const grid = buildPlaneNavGrid(plane);
+  const grid = buildPlaneNavGrid(plane, margin);
   if (grid) {
     grid.buildId = navMeshBuildId;
     planeNavGrids.set(key, grid);
@@ -3816,7 +3840,7 @@ function ensurePlaneNavGrid(plane) {
   return grid;
 }
 
-function buildPlaneNavGrid(plane) {
+function buildPlaneNavGrid(plane, margin = NAV_GRID_OBSTACLE_MARGIN) {
   const navPolygon = buildNavPolygonForPlane(plane);
   if (!navPolygon.length) return null;
   let minX = Infinity;
@@ -3841,9 +3865,7 @@ function buildPlaneNavGrid(plane) {
   const cells = new Uint8Array(cols * rows);
   const obstacles = collectPlaneObstaclePolygons(plane);
   const obstacleMargin =
-    Number.isFinite(plane.navObstacleMargin) && plane.navObstacleMargin >= 0
-      ? plane.navObstacleMargin
-      : NAV_GRID_OBSTACLE_MARGIN;
+    Number.isFinite(margin) && margin >= 0 ? margin : NAV_GRID_OBSTACLE_MARGIN;
   let walkableCount = 0;
   for (let row = 0; row < rows; row++) {
     const centerY = minY + (row + 0.5) * cellSize;
@@ -3858,6 +3880,7 @@ function buildPlaneNavGrid(plane) {
   return {
     planeId: plane.id,
     buildId: navMeshBuildId,
+    margin: obstacleMargin,
     cols,
     rows,
     minX,
@@ -4000,31 +4023,57 @@ function runGridAStar(grid, startCell, goalCell) {
 
 function gridCellToNavPoint(grid, cell, plane) {
   if (!grid || !cell) return null;
-  const x = grid.minX + (cell.col + 0.5) * grid.cellSize;
-  const y = grid.minY + (cell.row + 0.5) * grid.cellSize;
+  let x = grid.minX + (cell.col + 0.5) * grid.cellSize;
+  let y = grid.minY + (cell.row + 0.5) * grid.cellSize;
+  if (plane?.polygon?.length) {
+    const snapped = { x, y };
+    clampPointToPolygon(plane, snapped);
+    x = snapped.x;
+    y = snapped.y;
+  }
   return { x, y, plane };
 }
 
-function computePlaneGridPath(plane, startPoint, endPoint) {
+function computePlaneGridPath(plane, startPoint, endPoint, options = {}) {
   if (!plane || !startPoint || !endPoint) return null;
-  const grid = ensurePlaneNavGrid(plane);
-  if (!grid || !grid.walkableCount) return null;
-  let startCell = resolveNavPointToGridCell(grid, startPoint);
-  if (!startCell || !isGridCellWalkable(grid, startCell.col, startCell.row)) {
-    startCell = findNearestWalkableCell(grid, startPoint);
+  const baseMargin =
+    Number.isFinite(plane.navObstacleMargin) && plane.navObstacleMargin >= 0
+      ? plane.navObstacleMargin
+      : NAV_GRID_OBSTACLE_MARGIN;
+  const attempts = [];
+  let margin = baseMargin;
+  const visitedMargins = new Set();
+  while (margin >= 0 && !visitedMargins.has(margin)) {
+    attempts.push(margin);
+    visitedMargins.add(margin);
+    if (margin === 0) break;
+    margin = margin > 1 ? Math.max(0, Math.floor(margin / 2)) : 0;
   }
-  let goalCell = resolveNavPointToGridCell(grid, endPoint);
-  if (!goalCell || !isGridCellWalkable(grid, goalCell.col, goalCell.row)) {
-    goalCell = findNearestWalkableCell(grid, endPoint);
+  for (let i = 0; i < attempts.length; i++) {
+    const grid = ensurePlaneNavGrid(plane, attempts[i]);
+    if (!grid || !grid.walkableCount) continue;
+    let startCell = resolveNavPointToGridCell(grid, startPoint);
+    if (!startCell || !isGridCellWalkable(grid, startCell.col, startCell.row)) {
+      startCell = findNearestWalkableCell(grid, startPoint);
+    }
+    let goalCell = resolveNavPointToGridCell(grid, endPoint);
+    if (!goalCell || !isGridCellWalkable(grid, goalCell.col, goalCell.row)) {
+      goalCell = findNearestWalkableCell(grid, endPoint);
+    }
+    if (!startCell || !goalCell) continue;
+    const cellPath = runGridAStar(grid, startCell, goalCell);
+    if (!cellPath || cellPath.length < 2) continue;
+    const navPoints = cellPath.map(cell => gridCellToNavPoint(grid, cell, plane));
+    if (!navPoints.length) continue;
+    if (options.keepStart) {
+      navPoints[0] = { x: startPoint.x, y: startPoint.y, plane };
+    }
+    if (options.keepEnd) {
+      navPoints[navPoints.length - 1] = { x: endPoint.x, y: endPoint.y, plane };
+    }
+    return navPoints;
   }
-  if (!startCell || !goalCell) return null;
-  const cellPath = runGridAStar(grid, startCell, goalCell);
-  if (!cellPath || cellPath.length < 2) return null;
-  const navPoints = cellPath.map(cell => gridCellToNavPoint(grid, cell, plane));
-  if (!navPoints.length) return null;
-  navPoints[0] = { x: startPoint.x, y: startPoint.y, plane };
-  navPoints[navPoints.length - 1] = { x: endPoint.x, y: endPoint.y, plane };
-  return navPoints;
+  return null;
 }
 
 function triangleIntersectsAnyHole(triangleVerts = [], holes = [], centroid = null) {
@@ -4413,7 +4462,10 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
       plane: segment.plane
     }));
     if (FORCE_ORTHOGONAL_AUTO_PATH) {
-      const gridPath = computePlaneGridPath(segment.plane, segment.startPoint, segment.endPoint);
+      const gridPath = computePlaneGridPath(segment.plane, segment.startPoint, segment.endPoint, {
+        keepStart: i === 0,
+        keepEnd: i === segmented.length - 1
+      });
       if (gridPath && gridPath.length >= 2) {
         enriched = gridPath;
       }
@@ -6997,7 +7049,7 @@ function handleRunModeClick(event) {
     if (!localPoint) return;
     tmpPointer2D.x = localPoint.x;
     tmpPointer2D.y = localPoint.y;
-    clampPointToPolygon(plane, tmpPointer2D);
+    clampNavPointToWalkable(plane, tmpPointer2D);
     navPoint = planeLocalToNavPoint(tmpPointer2D, { x: 0, y: 0 });
     targetPlane = plane;
   } else {
