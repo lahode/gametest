@@ -375,6 +375,9 @@ if (detourCanvas) {
 
 const customPlanes = [];
 const sceneObjects = [];
+if (typeof window !== "undefined") {
+  window.__listSceneObjects = () => sceneObjects;
+}
 let activePlane = null;
 let activeObject = null;
 let hoveredObject = null;
@@ -565,6 +568,17 @@ function getPathDebug() {
     window.__pathDebug.fallbacks = window.__pathDebug.fallbacks || [];
   }
   return window.__pathDebug;
+}
+
+function logNavFallback(reason, extra = {}) {
+  const log = getPathDebug();
+  if (!log.fallbacks) log.fallbacks = [];
+  const entry = {
+    reason: reason || "unknown",
+    time: typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()
+  };
+  Object.assign(entry, extra);
+  log.fallbacks.push(entry);
 }
 function ensureObjectScaleHandleElement() {
   if (!objectHandleLayer || objectScaleHandle) return;
@@ -4423,66 +4437,94 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
   const debugInfo = getPathDebug();
   debugInfo.obstacles.length = 0;
   debugInfo.fallbacks.length = 0;
+  const safeStart = {
+    x: Number.isFinite(startPoint?.x) ? startPoint.x : 0,
+    y: Number.isFinite(startPoint?.y) ? startPoint.y : 0
+  };
+  const safeTarget = {
+    x: Number.isFinite(targetPoint?.x) ? targetPoint.x : safeStart.x,
+    y: Number.isFinite(targetPoint?.y) ? targetPoint.y : safeStart.y
+  };
   const planeHints = {
     startPlane: options.startPlane || null,
     targetPlane: options.targetPlane || null
   };
+  if (planeHints.startPlane) {
+    clampNavPointToWalkable(planeHints.startPlane, safeStart);
+  }
+  if (planeHints.targetPlane) {
+    clampNavPointToWalkable(planeHints.targetPlane, safeTarget);
+  }
   if (!NAV_MESH_ENABLED) {
+    logNavFallback("navmesh_disabled");
     if (!planeHints.targetPlane) planeHints.targetPlane = planeHints.startPlane || null;
     return buildOrthogonalNavPath(
-      startPoint,
-      targetPoint,
+      safeStart,
+      safeTarget,
       "Navmesh désactivé : trajectoire orthogonale.",
       planeHints
     );
   }
   const triangles = ensureNavMeshBuilt();
   if (!triangles.length) {
-    return buildDirectNavPath(startPoint, targetPoint, "Navmesh indisponible.", planeHints);
+    logNavFallback("navmesh_empty");
+    return buildDirectNavPath(safeStart, safeTarget, "Navmesh indisponible.", planeHints);
   }
-  const startTri = findTriangleContainingPoint(startPoint, options.startPlane || null);
-  const goalTri = findTriangleContainingPoint(targetPoint, options.targetPlane || null);
+  const startTri = findTriangleContainingPoint(safeStart, planeHints.startPlane || null);
+  const goalTri = findTriangleContainingPoint(safeTarget, planeHints.targetPlane || null);
   if (startTri && !planeHints.startPlane) planeHints.startPlane = startTri.plane;
   if (goalTri && !planeHints.targetPlane) planeHints.targetPlane = goalTri.plane;
   if (!startTri || !goalTri) {
+    logNavFallback("triangle_missing", {
+      hasStart: !!startTri,
+      hasGoal: !!goalTri
+    });
     return buildDirectNavPath(
-      startPoint,
-      targetPoint,
+      safeStart,
+      safeTarget,
       "Zones introuvables, trajectoire directe.",
       planeHints
     );
   }
   let trianglePath;
   if (startTri === goalTri) {
+    logNavFallback("same_triangle", { planeId: startTri.plane?.id || null });
     trianglePath = [startTri];
   } else {
-    trianglePath = findTrianglePath(startTri, goalTri, targetPoint);
+    trianglePath = findTrianglePath(startTri, goalTri, safeTarget);
   }
   if (!trianglePath || !trianglePath.length) {
+    logNavFallback("no_triangle_path", {
+      startPlane: startTri.plane?.id || null,
+      goalPlane: goalTri.plane?.id || null
+    });
     return buildDirectNavPath(
-      startPoint,
-      targetPoint,
+      safeStart,
+      safeTarget,
       "Pas de liaison navmesh, trajectoire directe.",
       planeHints
     );
   }
   if (trianglePath.length === 1) {
-    return buildDirectNavPath(startPoint, targetPoint, "Même triangle, trajectoire directe.", planeHints);
+    return buildDirectNavPath(safeStart, safeTarget, "Même triangle, trajectoire directe.", planeHints);
   }
-  const segmented = splitTrianglePathByPlane(trianglePath, startPoint, targetPoint);
+  const segmented = splitTrianglePathByPlane(trianglePath, safeStart, safeTarget);
   if (!segmented || !segmented.length) {
-    return buildDirectNavPath(startPoint, targetPoint, "Segments navmesh invalides.", planeHints);
+    logNavFallback("segment_split_failed");
+    return buildDirectNavPath(safeStart, safeTarget, "Segments navmesh invalides.", planeHints);
   }
   const combinedPath = [];
   for (let i = 0; i < segmented.length; i++) {
     const segment = segmented[i];
     if (!segment?.startPoint || !segment?.endPoint || !segment.triangles?.length) {
-      return buildDirectNavPath(startPoint, targetPoint, "Segment navmesh incomplet.", planeHints);
+      logNavFallback("segment_invalid", { index: i, planeId: segment?.plane?.id || null });
+      return buildDirectNavPath(safeStart, safeTarget, "Segment navmesh incomplet.", planeHints);
     }
     const portals = buildPortalSequence(segment.triangles);
     const segmentPath = stringPull(portals || [], segment.startPoint, segment.endPoint);
     if (!segmentPath || !segmentPath.length) {
-      return buildDirectNavPath(startPoint, targetPoint, "Chemin de segment invalide.", planeHints);
+      logNavFallback("stringpull_failed", { planeId: segment.plane?.id || null, index: i });
+      return buildDirectNavPath(safeStart, safeTarget, "Chemin de segment invalide.", planeHints);
     }
     let enriched = segmentPath.map(pt => ({
       x: pt.x,
@@ -4520,7 +4562,8 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
     }
   }
   if (combinedPath.length < 2) {
-    return buildDirectNavPath(startPoint, targetPoint, "Chemin combiné insuffisant.", planeHints);
+    logNavFallback("combined_path_short");
+    return buildDirectNavPath(safeStart, safeTarget, "Chemin combiné insuffisant.", planeHints);
   }
   return {
     points: combinedPath,
@@ -4831,6 +4874,20 @@ function setRunClickPathFromNavPoints(points, meta = null) {
   runClickPath = nodes;
   runClickTarget = nodes[nodes.length - 1] || null;
   autoRunStuckFrames = 0;
+  if (!runPlane && nodes[0]?.plane) {
+    runPlane = nodes[0].plane;
+    if (Number.isFinite(nodes[0].localX)) runLocalPosition.x = nodes[0].localX;
+    if (Number.isFinite(nodes[0].localY)) runLocalPosition.y = nodes[0].localY;
+    if (nodes[0].world) {
+      runWorldPosition.copy(nodes[0].world);
+    } else if (runPlane?.root) {
+      tmpWorldPosition.set(runLocalPosition.x, runLocalPosition.y, 0);
+      runPlane.root.localToWorld(runWorldPosition.copy(tmpWorldPosition));
+    }
+    currentPointPlane = runPlane;
+    currentPoint.copy(runWorldPosition);
+    updatePlayerPlaneHighlight();
+  }
   updateRunPathLine();
   const statusText =
     meta?.status ||
@@ -5568,6 +5625,10 @@ function updateRunMovement(deltaMultiplier) {
   if (!usingManualInput && runClickPath.length) {
     autoInputs = computeAutoRunInputs();
     if (!autoInputs) {
+      logNavFallback("auto_inputs_missing", {
+        runPlaneId: runPlane?.id ?? null,
+        nodes: runClickPath.length
+      });
       cancelRunClickPath(true);
     }
   }
@@ -5739,7 +5800,13 @@ function computeAutoRunInputs() {
   if (!runClickPath.length) return null;
   while (runClickPath.length) {
     const node = runClickPath[0];
-    if (!node?.world) break;
+    if (!node?.world) {
+      logNavFallback("auto_node_missing_world", {
+        nodeIndex: 0,
+        planeId: node?.plane?.id ?? null
+      });
+      break;
+    }
     const distance = node.world.distanceTo(runWorldPosition);
     if (distance <= RUN_PATH_NODE_THRESHOLD) {
       runClickPath.shift();
@@ -5750,7 +5817,13 @@ function computeAutoRunInputs() {
       continue;
     }
     const axes = runPlane ? computeRunAxes(runPlane) : null;
-    if (!axes) return null;
+    if (!axes) {
+      logNavFallback("auto_missing_axes", {
+        hasRunPlane: !!runPlane,
+        nodePlaneId: node.plane?.id ?? null
+      });
+      return null;
+    }
     tmpRunWorldDir.copy(node.world).sub(runWorldPosition);
     const forwardComponent = tmpRunWorldDir.dot(axes.forward);
     const sideComponent = tmpRunWorldDir.dot(axes.side);
@@ -5760,6 +5833,7 @@ function computeAutoRunInputs() {
       forward: forwardComponent / mag
     };
   }
+  logNavFallback("auto_no_nodes");
   return null;
 }
 
@@ -7092,7 +7166,7 @@ function handleRunModeClick(event) {
     tmpPointer2D.x = localPoint.x;
     tmpPointer2D.y = localPoint.y;
     clampNavPointToWalkable(plane, tmpPointer2D);
-    navPoint = planeLocalToNavPoint(tmpPointer2D, { x: 0, y: 0 });
+    navPoint = planeLocalToNavPoint(tmpPointer2D);
     targetPlane = plane;
   } else {
     raycaster.setFromCamera(pointer, camera);
