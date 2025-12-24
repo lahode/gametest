@@ -553,6 +553,19 @@ const pathPanelState = {
   anim: "idle",
   status: "Active uniquement en mode RUN."
 };
+
+function getPathDebug() {
+  if (!window.__pathDebug) {
+    window.__pathDebug = {
+      obstacles: [],
+      fallbacks: []
+    };
+  } else {
+    window.__pathDebug.obstacles = window.__pathDebug.obstacles || [];
+    window.__pathDebug.fallbacks = window.__pathDebug.fallbacks || [];
+  }
+  return window.__pathDebug;
+}
 function ensureObjectScaleHandleElement() {
   if (!objectHandleLayer || objectScaleHandle) return;
   objectScaleHandle = document.createElement("div");
@@ -3776,8 +3789,8 @@ function triangulatePolygonWithHoles(outer = [], holes = []) {
 function collectPlaneObstaclePolygons(plane) {
   const polygons = [];
   if (!Array.isArray(sceneObjects)) return polygons;
-  const sceneId = activeScene?.id || "unknown";
-  const log = window.__pathDebug;
+  const sceneId = activeSceneConfig?.id || "unknown";
+  const log = getPathDebug();
   sceneObjects.forEach(object => {
     if (!object || object.planeId !== plane.id) return;
     if (!object.polygon || object.polygon.length < 3) return;
@@ -4407,6 +4420,9 @@ function buildDirectNavPath(startPoint, targetPoint, reason = "", planeHint = {}
 }
 
 function computeNavPath(startPoint, targetPoint, options = {}) {
+  const debugInfo = getPathDebug();
+  debugInfo.obstacles.length = 0;
+  debugInfo.fallbacks.length = 0;
   const planeHints = {
     startPlane: options.startPlane || null,
     targetPlane: options.targetPlane || null
