@@ -3776,12 +3776,19 @@ function triangulatePolygonWithHoles(outer = [], holes = []) {
 function collectPlaneObstaclePolygons(plane) {
   const polygons = [];
   if (!Array.isArray(sceneObjects)) return polygons;
+  const sceneId = activeScene?.id || "unknown";
+  const log = window.__pathDebug;
   sceneObjects.forEach(object => {
     if (!object || object.planeId !== plane.id) return;
     if (!object.polygon || object.polygon.length < 3) return;
     const navPolygon = buildNavPolygonForObject(object);
     if (!navPolygon || navPolygon.length < 3) return;
     polygons.push(navPolygon.map(pt => ({ x: pt.x, y: pt.y })));
+    log?.obstacles?.push({
+      scene: sceneId,
+      planeId: plane.id,
+      objectId: object.id
+    });
   });
   return polygons;
 }
@@ -4390,8 +4397,13 @@ function distanceSqPointToPolygon2D(point, polygon = []) {
   return best;
 }
 
-function buildDirectNavPath(startPoint, targetPoint, reason = "", planeHint = {}) {
-  return buildOrthogonalNavPath(startPoint, targetPoint, reason || "Trajectoire directe.", planeHint);
+function buildDirectNavPath(startPoint, targetPoint, reason = "", planeHint = {}, meta = null) {
+  const result = buildOrthogonalNavPath(startPoint, targetPoint, reason || "Trajectoire directe.", planeHint);
+  if (!result.meta) result.meta = {};
+  if (meta && typeof meta === "object") {
+    Object.assign(result.meta, meta);
+  }
+  return result;
 }
 
 function computeNavPath(startPoint, targetPoint, options = {}) {
@@ -4468,6 +4480,12 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
       });
       if (gridPath && gridPath.length >= 2) {
         enriched = gridPath;
+      } else {
+        window.__pathDebug?.fallbacks?.push({
+          reason: "grid_failed",
+          planeId: segment.plane?.id || null,
+          segmentIndex: i
+        });
       }
     }
     if (combinedPath.length && enriched.length) {
@@ -4553,7 +4571,7 @@ function splitTrianglePathByPlane(trianglePath, startPoint, endPoint) {
   return segments;
 }
 
-function buildOrthogonalNavPath(startPoint, targetPoint, reason = "", planeHint = {}) {
+function buildOrthogonalNavPath(startPoint, targetPoint, reason = "", planeHint = {}, meta = null) {
   const safeStart = { x: startPoint?.x ?? 0, y: startPoint?.y ?? 0 };
   const safeTarget = { x: targetPoint?.x ?? safeStart.x, y: targetPoint?.y ?? safeStart.y };
   const startPlane = planeHint.startPlane || null;
@@ -4561,23 +4579,31 @@ function buildOrthogonalNavPath(startPoint, targetPoint, reason = "", planeHint 
   if (FORCE_ORTHOGONAL_AUTO_PATH && startPlane && startPlane === targetPlane) {
     const gridPath = computePlaneGridPath(startPlane, { x: safeStart.x, y: safeStart.y }, { x: safeTarget.x, y: safeTarget.y });
     if (gridPath && gridPath.length >= 2) {
-      return {
+      const result = {
         points: gridPath,
         meta: {
           usedNavMesh: false,
           status: reason || "Trajectoire orthogonale."
         }
       };
+      if (meta && typeof meta === "object") {
+        Object.assign(result.meta, meta);
+      }
+      return result;
     }
   }
   const points = buildSimpleOrthogonalPath(safeStart, safeTarget, startPlane, targetPlane);
-  return {
+  const result = {
     points,
     meta: {
       usedNavMesh: false,
       status: reason || "Trajectoire orthogonale."
     }
   };
+  if (meta && typeof meta === "object") {
+    Object.assign(result.meta, meta);
+  }
+  return result;
 }
 
 function buildSimpleOrthogonalPath(startPoint, endPoint, startPlane, endPlane) {
