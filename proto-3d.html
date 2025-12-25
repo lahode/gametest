@@ -546,6 +546,14 @@
       color: #0ff;
       cursor: pointer;
     }
+    .mask-toolbar button.brush-shape.active {
+      background: #0ff;
+      color: #07131a;
+    }
+    .mask-shape-buttons {
+      display: flex;
+      gap: 4px;
+    }
     .mask-toolbar button.danger {
       border-color: #ff7070;
       color: #ffb3b3;
@@ -802,6 +810,10 @@
         <button id="mask-apply">Sauver</button>
         <button id="mask-cancel" class="danger">Annuler</button>
         <button id="mask-tool-toggle">Outil: pinceau</button>
+        <div class="mask-shape-buttons">
+          <button id="mask-shape-square" class="brush-shape">Pinceau carré</button>
+          <button id="mask-shape-round" class="brush-shape active">Pinceau rond</button>
+        </div>
         <label>Zoom
           <input type="range" id="mask-zoom-slider" min="1" max="6" step="0.5" value="2">
         </label>
@@ -811,7 +823,7 @@
         </label>
         <span id="mask-tool-hint">X pour basculer pinceau / gomme</span>
       </div>
-      <div class="mask-canvas-wrapper">
+      <div class="mask-canvas-wrapper" id="mask-canvas-wrapper">
         <canvas id="mask-editor-canvas" width="64" height="64"></canvas>
       </div>
     </div>

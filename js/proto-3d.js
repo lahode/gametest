@@ -77,6 +77,9 @@ const maskToolToggleButton = document.getElementById("mask-tool-toggle");
 const maskZoomSlider = document.getElementById("mask-zoom-slider");
 const maskBrushSlider = document.getElementById("mask-brush-slider");
 const maskBrushValue = document.getElementById("mask-brush-value");
+const maskCanvasWrapper = document.getElementById("mask-canvas-wrapper");
+const maskShapeSquareButton = document.getElementById("mask-shape-square");
+const maskShapeRoundButton = document.getElementById("mask-shape-round");
 const pathfindingPanel = document.getElementById("pathfinding-panel");
 const pathfindingModeValue = document.getElementById("pathfinding-mode");
 const pathfindingTargetValue = document.getElementById("pathfinding-target");
@@ -418,6 +421,28 @@ let historyIndex = -1;
 let historyDebounceHandle = null;
 let suppressHistory = false;
 let historyApplyInProgress = false;
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "activePlane", {
+    get() {
+      return activePlane || null;
+    }
+  });
+  Object.defineProperty(window, "runPlane", {
+    get() {
+      return runPlane || null;
+    }
+  });
+  Object.defineProperty(window, "activeSceneConfig", {
+    get() {
+      return activeSceneConfig || null;
+    }
+  });
+  Object.defineProperty(window, "customPlanes", {
+    get() {
+      return customPlanes;
+    }
+  });
+}
 let interactionSnapshot = null;
 let detourSession = null;
 const maskEditorState = {
@@ -429,7 +454,9 @@ const maskEditorState = {
   imageData: null,
   originalImageData: null,
   brushSize: 10,
-  gridSize: 1
+  gridSize: 1,
+  brushShape: "round",
+  lineAnchor: null
 };
 const rotationSession = {
   active: false,
@@ -524,6 +551,9 @@ const tmpPrevRunWorld = new THREE.Vector3();
 const tmpNavWorldPoint = new THREE.Vector3();
 const tmpNavPlaneLocal = new THREE.Vector3();
 const tmpNavPoint2D = { x: 0, y: 0 };
+const tmpNearestLocal = new THREE.Vector3();
+const tmpNearestCandidate = new THREE.Vector3();
+const tmpNearest2D = { x: 0, y: 0 };
 const tmpNavCell = { col: 0, row: 0 };
 const tmpNavCellGoal = { col: 0, row: 0 };
 const MOVE_KEY_CODES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
@@ -536,12 +566,42 @@ const NAV_TRIANGLE_AREA_EPS = 1e-3;
 const NAV_PORTAL_TOLERANCE = 0.5;
 const NAV_PORTAL_WORLD_TOLERANCE = 1.5;
 const NAV_MESH_ENABLED = true;
-const FORCE_ORTHOGONAL_AUTO_PATH = true;
+const FORCE_ORTHOGONAL_AUTO_PATH = false;
 const NAV_GRID_CELL_SIZE = 18;
 const NAV_GRID_OBSTACLE_MARGIN = 12;
 let navMeshTriangles = [];
 let navMeshDirty = true;
 let navMeshBuildId = 0;
+if (typeof window !== "undefined") {
+  window.__dumpNavMeshPlane = planeId => {
+    const target = Number(planeId);
+    const result = navMeshTriangles
+      .filter(tri => !Number.isFinite(target) || tri.plane?.id === target)
+      .map(tri => ({
+        id: tri.id,
+        planeId: tri.plane?.id,
+        vertices: tri.worldVertices?.map(v => ({ x: v.x, y: v.y, z: v.z }))
+      }));
+    console.log("[NavMesh] dump", result);
+    return result;
+  };
+  window.__rebuildNavMesh = () => {
+    navMeshDirty = true;
+    const result = buildRunNavigationMesh();
+    if (!result.length) {
+      console.warn("[NavMesh] Rebuild produced no triangles", {
+        planes: customPlanes.map(p => ({
+          id: p.id,
+          name: p.name,
+          verts: p.polygon?.length || 0
+        }))
+      });
+    } else {
+      console.info("[NavMesh] rebuilt", result.length, "triangles");
+    }
+    return result;
+  };
+}
 let runClickPath = [];
 let runClickTarget = null;
 let autoRunStuckFrames = 0;
@@ -579,6 +639,16 @@ function logNavFallback(reason, extra = {}) {
   };
   Object.assign(entry, extra);
   log.fallbacks.push(entry);
+}
+
+function makeNavFailureResult(message) {
+  return {
+    points: null,
+    meta: {
+      usedNavMesh: false,
+      status: message || "Aucun chemin disponible."
+    }
+  };
 }
 function ensureObjectScaleHandleElement() {
   if (!objectHandleLayer || objectScaleHandle) return;
@@ -693,6 +763,13 @@ scene.add(ambient);
 const directional = new THREE.DirectionalLight(0xffffff, 0.6);
 directional.position.set(150, 400, 200);
 scene.add(directional);
+const navMeshDebugGroup = new THREE.Group();
+navMeshDebugGroup.visible = true;
+const navMeshLines = new THREE.Group();
+const navMeshPolys = new THREE.Group();
+navMeshDebugGroup.add(navMeshLines);
+navMeshDebugGroup.add(navMeshPolys);
+scene.add(navMeshDebugGroup);
 
 const loader = new THREE.TextureLoader();
 function ensureBackgroundPlane() {
@@ -2162,9 +2239,11 @@ function openMaskEditor(object) {
   maskEditorState.active = true;
   maskEditorState.object = object;
   maskEditorState.pointerDown = false;
+  maskEditorState.lineAnchor = null;
   maskEditorOverlay.classList.add("visible");
   maskEditorState.tool = "paint";
   updateMaskToolLabel();
+  updateMaskBrushShapeButtons();
   loadMaskImage(object.sprite);
 }
 
@@ -2182,7 +2261,7 @@ function loadMaskImage(source) {
       data.width,
       data.height
     );
-    updateMaskZoom();
+    fitMaskEditorZoomToSprite();
   };
   img.onerror = () => {
     window.alert("Impossible de charger l'image à éditer.");
@@ -2225,6 +2304,7 @@ function closeMaskEditor(applyChanges) {
   maskEditorState.imageData = null;
   maskEditorState.originalImageData = null;
   maskEditorState.pointerDown = false;
+  maskEditorState.lineAnchor = null;
 }
 
 function updateMaskToolLabel() {
@@ -2254,9 +2334,60 @@ function updateMaskBrushSize() {
   }
 }
 
+function setMaskBrushShape(shape) {
+  maskEditorState.brushShape = shape === "square" ? "square" : "round";
+  updateMaskBrushShapeButtons();
+}
+
+function updateMaskBrushShapeButtons() {
+  if (maskShapeSquareButton) {
+    maskShapeSquareButton.classList.toggle("active", maskEditorState.brushShape === "square");
+  }
+  if (maskShapeRoundButton) {
+    maskShapeRoundButton.classList.toggle("active", maskEditorState.brushShape === "round");
+  }
+}
+
+function fitMaskEditorZoomToSprite() {
+  if (!maskEditorCanvas) return;
+  if (!maskCanvasWrapper) {
+    updateMaskZoom();
+    return;
+  }
+  const wrapperRect = maskCanvasWrapper.getBoundingClientRect();
+  if (!wrapperRect.width || !wrapperRect.height || !maskEditorCanvas.width || !maskEditorCanvas.height) {
+    updateMaskZoom();
+    return;
+  }
+  const padding = 0.9;
+  const scaleX = wrapperRect.width / maskEditorCanvas.width;
+  const scaleY = wrapperRect.height / maskEditorCanvas.height;
+  let targetZoom = Math.min(scaleX, scaleY) * padding;
+  if (!Number.isFinite(targetZoom) || targetZoom <= 0) {
+    updateMaskZoom();
+    return;
+  }
+  targetZoom = Math.min(6, Math.max(1, Math.round(targetZoom * 2) / 2));
+  if (maskZoomSlider) {
+    maskZoomSlider.value = targetZoom.toString();
+  }
+  updateMaskZoom();
+}
+
 function handleMaskPointerDown(event) {
   if (!maskEditorState.active) return;
   event.preventDefault();
+  const point = getMaskCanvasPixel(event);
+  if (!point) return;
+  if (event.shiftKey) {
+    if (maskEditorState.lineAnchor) {
+      drawMaskLine(maskEditorState.lineAnchor, point);
+    } else {
+      applyMaskStroke(point);
+    }
+    maskEditorState.lineAnchor = { x: point.x, y: point.y };
+    return;
+  }
   maskEditorState.pointerDown = true;
   if (event.pointerId != null && maskEditorCanvas.setPointerCapture) {
     try {
@@ -2265,7 +2396,7 @@ function handleMaskPointerDown(event) {
       /* noop */
     }
   }
-  applyMaskStroke(event);
+  applyMaskStroke(point);
 }
 
 function handleMaskPointerMove(event) {
@@ -2295,24 +2426,89 @@ function getMaskCanvasPixel(event) {
   return { x, y };
 }
 
-function applyMaskStroke(event) {
+function applyMaskStroke(target) {
   if (!maskEditorState.imageData || !maskEditorCanvas) return;
-  const point = getMaskCanvasPixel(event);
+  let point = null;
+  if (target && typeof target.x === "number" && typeof target.y === "number" && target.clientX === void 0) {
+    point = { x: Math.round(target.x), y: Math.round(target.y) };
+  } else {
+    point = getMaskCanvasPixel(target);
+  }
   if (!point) return;
-  const { width, height, data } = maskEditorState.imageData;
-  const radius = Math.max(1, Math.floor(maskEditorState.brushSize / 2));
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const px = point.x + dx;
-      const py = point.y + dy;
+  paintMaskAt(point.x, point.y);
+  maskEditorState.lineAnchor = { x: point.x, y: point.y };
+  commitMaskStroke();
+}
+
+function paintMaskAt(centerX, centerY) {
+  const image = maskEditorState.imageData;
+  if (!image) return;
+  const { width, height, data } = image;
+  const brushSize = Math.max(1, Math.round(maskEditorState.brushSize));
+  const half = Math.floor(brushSize / 2);
+  if (maskEditorState.brushShape === "square") {
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
+        const px = centerX + dx;
+        const py = centerY + dy;
+        if (px < 0 || py < 0 || px >= width || py >= height) continue;
+        const index = (py * width + px) * 4;
+        updateMaskPixelAlpha(data, index, 255);
+      }
+    }
+    return;
+  }
+  const radius = Math.max(1, brushSize / 2);
+  const radiusSq = radius * radius;
+  for (let dy = -Math.ceil(radius); dy <= Math.ceil(radius); dy++) {
+    for (let dx = -Math.ceil(radius); dx <= Math.ceil(radius); dx++) {
+      const px = centerX + dx;
+      const py = centerY + dy;
       if (px < 0 || py < 0 || px >= width || py >= height) continue;
       const distSq = dx * dx + dy * dy;
-      if (distSq > radius * radius) continue;
+      if (distSq > radiusSq) continue;
+      const dist = Math.sqrt(distSq);
+      const falloff = 1 - dist / radius;
+      if (falloff <= 0) continue;
       const index = (py * width + px) * 4;
-      data[index + 3] = maskEditorState.tool === "paint" ? 255 : 0;
+      updateMaskPixelAlpha(data, index, Math.round(255 * falloff));
     }
   }
-  maskEditorCtx.putImageData(maskEditorState.imageData, 0, 0);
+}
+
+function updateMaskPixelAlpha(data, index, delta) {
+  if (delta <= 0) return;
+  if (maskEditorState.tool === "paint") {
+    data[index + 3] = Math.min(255, data[index + 3] + delta);
+  } else {
+    data[index + 3] = Math.max(0, data[index + 3] - delta);
+  }
+}
+
+function drawMaskLine(start, end) {
+  if (!maskEditorState.imageData || !start || !end) return;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const steps = Math.max(Math.abs(dx), Math.abs(dy));
+  if (steps === 0) {
+    paintMaskAt(start.x, start.y);
+    commitMaskStroke();
+    return;
+  }
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = Math.round(start.x + dx * t);
+    const y = Math.round(start.y + dy * t);
+    paintMaskAt(x, y);
+  }
+  maskEditorState.lineAnchor = { x: end.x, y: end.y };
+  commitMaskStroke();
+}
+
+function commitMaskStroke() {
+  if (maskEditorState.imageData && maskEditorCtx) {
+    maskEditorCtx.putImageData(maskEditorState.imageData, 0, 0);
+  }
 }
 
 function createObjectAtSelection() {
@@ -3148,6 +3344,12 @@ function computeRunAxes(plane) {
   return runAxesCache;
 }
 
+function isSteepLimitedPlane(plane) {
+  if (!plane || plane.limitLateral === false) return false;
+  const axes = computeRunAxes(plane);
+  return !!axes?.steep;
+}
+
 function makePlaneState(options = {}) {
   let assignedId;
   if (Number.isFinite(options.id)) {
@@ -3643,6 +3845,36 @@ function planeLocalToNavPoint(localPoint, target = tmpNavPoint2D) {
   return target;
 }
 
+function findNearestWalkableNavPoint(worldPoint, preferredPlane = null) {
+  if (!worldPoint) return null;
+  let best = null;
+  let bestDistSq = Infinity;
+  const visitPlane = plane => {
+    if (!plane || !plane.root || !plane.polygon?.length) return;
+    plane.root.updateWorldMatrix(true, false);
+    plane.root.worldToLocal(tmpNearestLocal.copy(worldPoint));
+    tmpNearest2D.x = tmpNearestLocal.x;
+    tmpNearest2D.y = tmpNearestLocal.y;
+    clampNavPointToWalkable(plane, tmpNearest2D);
+    const candidateWorld = navPointToWorldOnPlane(tmpNearest2D, plane, tmpNearestCandidate);
+    if (!candidateWorld) return;
+    const distSq = candidateWorld.distanceToSquared(worldPoint);
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      best = {
+        plane,
+        navPoint: { x: tmpNearest2D.x, y: tmpNearest2D.y }
+      };
+    }
+  };
+  if (preferredPlane) visitPlane(preferredPlane);
+  customPlanes.forEach(plane => {
+    if (plane === preferredPlane) return;
+    visitPlane(plane);
+  });
+  return best;
+}
+
 function planeVertexToNavPoint(vertex, target = tmpNavPoint2D) {
   if (!vertex) return null;
   target.x = vertex.x || 0;
@@ -3679,6 +3911,9 @@ function buildNavPolygonForPlane(plane) {
     const navPoint = planeVertexToNavPoint(vertex, tmpNavPoint2D);
     polygon.push({ x: navPoint.x, y: navPoint.y });
   });
+  if (typeof console !== "undefined" && plane?.id === 9) {
+    console.log("[NavMesh] Plane", plane.id, "polygon", polygon);
+  }
   return polygon;
 }
 
@@ -3690,6 +3925,9 @@ function buildNavPolygonForObject(object) {
     const navPoint = planeVertexToNavPoint(vertex, tmpNavPoint2D);
     polygon.push({ x: navPoint.x, y: navPoint.y });
   });
+  if (typeof console !== "undefined" && object?.planeId === 9) {
+    console.log("[NavMesh] Object", object.id, "polygon", polygon);
+  }
   return polygon;
 }
 
@@ -3710,19 +3948,110 @@ function pointInPolygon2D(polygon, x, y) {
 }
 
 function buildRunNavigationMesh() {
+  const clearGroup = group => {
+    group.children.slice().forEach(child => {
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+      group.remove(child);
+    });
+  };
+  clearGroup(navMeshLines);
+  clearGroup(navMeshPolys);
   navMeshTriangles.length = 0;
   navMeshDirty = false;
   if (!NAV_MESH_ENABLED) {
     return navMeshTriangles;
   }
+  console.log("[NavMesh] Build start", {
+    planes: customPlanes.map(p => ({
+      id: p.id,
+      name: p.name,
+      verts: p.polygon?.length || 0
+    }))
+  });
   customPlanes.forEach(plane => {
-    const polygon = buildNavPolygonForPlane(plane);
-    if (!polygon || polygon.length < 3) return;
-    const obstaclePolygons = collectPlaneObstaclePolygons(plane);
-    let triangleList = triangulatePolygonWithHoles(polygon, obstaclePolygons);
+    const basePolygon = buildNavPolygonForPlane(plane);
+    if (!basePolygon || basePolygon.length < 3) {
+      console.warn("[NavMesh] Plane skipped (invalid polygon)", {
+        planeId: plane?.id,
+        name: plane?.name,
+        polygon: basePolygon
+      });
+      return;
+    }
+    const polygon = ensureCounterClockwisePolygon(basePolygon);
+    const rawObstacles = collectPlaneObstaclePolygons(plane);
+    const obstaclePolygons = rawObstacles
+      .map(hole => ensureClockwisePolygon(hole))
+      .filter(hole => hole && hole.length >= 3);
+    let triangleList = null;
+    let usedHoleTriangulation = false;
+    try {
+      console.log("[NavMesh] Triangulation start", {
+        planeId: plane?.id,
+        name: plane?.name,
+        polygon,
+        polygonArea: polygonArea2D(polygon),
+        obstacles: obstaclePolygons.map(hole => ({
+          points: hole,
+          area: polygonArea2D(hole)
+        }))
+      });
+      triangleList = triangulatePolygonWithHoles(polygon, obstaclePolygons);
+      usedHoleTriangulation = !!triangleList?.length;
+    } catch (error) {
+      console.error("[NavMesh] Triangulation error", {
+        planeId: plane?.id,
+        name: plane?.name,
+        polygon,
+        obstacles: obstaclePolygons,
+        polygonArea: polygonArea2D(polygon),
+        error
+      });
+      triangleList = null;
+    }
     if (!triangleList || !triangleList.length) {
-      const orientedOuter = ensureCounterClockwisePolygon(polygon);
-      triangleList = triangulatePolygon(orientedOuter);
+      console.warn("[NavMesh] Hole triangulation failed, using outer polygon only", {
+        planeId: plane?.id,
+        name: plane?.name,
+        polygon,
+        obstacles: obstaclePolygons
+      });
+      try {
+        const fallbackPolygon = ensureCounterClockwisePolygon(basePolygon);
+        triangleList = triangulatePolygon(fallbackPolygon);
+        console.debug("[NavMesh] Fallback triangulation result", {
+          planeId: plane?.id,
+          fallbackTriangles: triangleList?.length || 0,
+          fallbackPolygon
+        });
+      } catch (fallbackError) {
+        console.error("[NavMesh] Outer triangulation error", {
+          planeId: plane?.id,
+          name: plane?.name,
+          error: fallbackError
+        });
+        triangleList = [];
+      }
+      usedHoleTriangulation = false;
+    }
+    console.log("[NavMesh] Triangulate result", {
+      planeId: plane?.id,
+      triangles: triangleList?.length || 0,
+      polygon,
+      obstacles: obstaclePolygons,
+      triangleList
+    });
+    const effectiveObstacles = usedHoleTriangulation ? [] : obstaclePolygons;
+    if (!triangleList || !triangleList.length) {
+      console.warn("[NavMesh] No triangles generated", {
+        planeId: plane?.id,
+        name: plane?.name,
+        polygon,
+        obstacles: obstaclePolygons,
+        area: polygonArea2D(polygon)
+      });
+      return;
     }
     triangleList.forEach(tri => {
       const area = triangleArea2D(tri);
@@ -3732,22 +4061,58 @@ function buildRunNavigationMesh() {
         y: (tri[0].y + tri[1].y + tri[2].y) / 3
       };
       const navVertices = tri.map(pt => ({ x: pt.x, y: pt.y }));
-      if (triangleIntersectsAnyHole(navVertices, obstaclePolygons, centroid)) {
+      if (triangleIntersectsAnyHole(navVertices, effectiveObstacles, centroid)) {
         return;
       }
       const worldVertices = navVertices.map(pt => {
         const world = navPointToWorldOnPlane({ x: pt.x, y: pt.y }, plane, new THREE.Vector3());
         return world ? world.clone() : new THREE.Vector3();
       });
-      navMeshTriangles.push({
+      const triEntry = {
         id: navMeshTriangles.length + 1,
         plane,
         vertices: navVertices,
         worldVertices,
         centroid,
         neighbors: []
+      };
+      navMeshTriangles.push(triEntry);
+      const triGeometry = new THREE.BufferGeometry().setFromPoints([
+        worldVertices[0],
+        worldVertices[1],
+        worldVertices[2],
+        worldVertices[0]
+      ]);
+      const triMaterial = new THREE.LineBasicMaterial({
+        color: 0x00ffea,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+        depthTest: false
       });
+      const triLine = new THREE.Line(triGeometry, triMaterial);
+      navMeshLines.add(triLine);
+      const filledGeometry = new THREE.BufferGeometry().setFromPoints([
+        worldVertices[0],
+        worldVertices[1],
+        worldVertices[2]
+      ]);
+      filledGeometry.setIndex([0, 1, 2]);
+      const filledMaterial = new THREE.MeshBasicMaterial({
+        color: 0x00ffea,
+        transparent: true,
+        opacity: 0.15,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: false
+      });
+      const triMesh = new THREE.Mesh(filledGeometry, filledMaterial);
+      navMeshPolys.add(triMesh);
     });
+  });
+  console.log("[NavMesh] Debug objects summary", {
+    lineSegments: navMeshLines.children.length,
+    filledPolys: navMeshPolys.children.length
   });
   buildNavMeshAdjacency(navMeshTriangles);
   return navMeshTriangles;
@@ -4424,13 +4789,80 @@ function distanceSqPointToPolygon2D(point, polygon = []) {
   return best;
 }
 
-function buildDirectNavPath(startPoint, targetPoint, reason = "", planeHint = {}, meta = null) {
-  const result = buildOrthogonalNavPath(startPoint, targetPoint, reason || "Trajectoire directe.", planeHint);
-  if (!result.meta) result.meta = {};
-  if (meta && typeof meta === "object") {
-    Object.assign(result.meta, meta);
+function enforceSteepSegmentPath(points, segment) {
+  if (!Array.isArray(points) || !points.length || !segment?.plane) return points;
+  if (!isSteepLimitedPlane(segment.plane)) return points;
+  if (points.length === 1) {
+    points[0].plane = segment.plane;
+    return points;
   }
-  return result;
+  const anchorX = Number.isFinite(segment.startPoint?.x) ? segment.startPoint.x : points[0].x || 0;
+  const enforced = points.map((pt, index) => {
+    const next = {
+      x: index === points.length - 1 ? pt.x : anchorX,
+      y: pt.y,
+      plane: segment.plane
+    };
+    return next;
+  });
+  if (
+    enforced.length >= 2 &&
+    Math.abs(enforced[enforced.length - 1].x - anchorX) > NAV_POINT_TOLERANCE
+  ) {
+    const exitPoint = enforced[enforced.length - 1];
+    enforced.splice(enforced.length - 1, 0, {
+      x: anchorX,
+      y: exitPoint.y,
+      plane: segment.plane
+    });
+  }
+  enforced[0].x = anchorX;
+  return enforced;
+}
+
+function pathIntersectsObstacles(points, obstacles = []) {
+  if (!points?.length || !obstacles?.length) return false;
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    for (let j = 0; j < obstacles.length; j++) {
+      if (pointInPolygon2D(obstacles[j], pt.x, pt.y)) {
+        return true;
+      }
+    }
+  }
+  for (let idx = 0; idx < points.length - 1; idx++) {
+    const a = points[idx];
+    const b = points[idx + 1];
+    for (let o = 0; o < obstacles.length; o++) {
+      const poly = obstacles[o];
+      for (let k = 0; k < poly.length; k++) {
+        const edgeStart = poly[k];
+        const edgeEnd = poly[(k + 1) % poly.length];
+        if (segmentsIntersect2D(a, b, edgeStart, edgeEnd)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function enforceObstacleSafePath(points, segment, keepStart, keepEnd) {
+  if (!Array.isArray(points) || !points.length || !segment?.plane) return points;
+  const obstacles = collectPlaneObstaclePolygons(segment.plane);
+  if (!obstacles?.length) return points;
+  if (!pathIntersectsObstacles(points, obstacles)) return points;
+  const gridPath = computePlaneGridPath(
+    segment.plane,
+    { x: segment.startPoint.x, y: segment.startPoint.y },
+    { x: segment.endPoint.x, y: segment.endPoint.y },
+    { keepStart, keepEnd }
+  );
+  if (gridPath && gridPath.length >= 2) {
+    return gridPath;
+  }
+  logNavFallback("grid_failed_collision", { planeId: segment.plane?.id || null });
+  return points;
 }
 
 function computeNavPath(startPoint, targetPoint, options = {}) {
@@ -4457,18 +4889,12 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
   }
   if (!NAV_MESH_ENABLED) {
     logNavFallback("navmesh_disabled");
-    if (!planeHints.targetPlane) planeHints.targetPlane = planeHints.startPlane || null;
-    return buildOrthogonalNavPath(
-      safeStart,
-      safeTarget,
-      "Navmesh désactivé : trajectoire orthogonale.",
-      planeHints
-    );
+    return makeNavFailureResult("Navmesh désactivé.");
   }
   const triangles = ensureNavMeshBuilt();
   if (!triangles.length) {
     logNavFallback("navmesh_empty");
-    return buildDirectNavPath(safeStart, safeTarget, "Navmesh indisponible.", planeHints);
+    return makeNavFailureResult("Navmesh indisponible.");
   }
   const startTri = findTriangleContainingPoint(safeStart, planeHints.startPlane || null);
   const goalTri = findTriangleContainingPoint(safeTarget, planeHints.targetPlane || null);
@@ -4479,12 +4905,7 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
       hasStart: !!startTri,
       hasGoal: !!goalTri
     });
-    return buildDirectNavPath(
-      safeStart,
-      safeTarget,
-      "Zones introuvables, trajectoire directe.",
-      planeHints
-    );
+    return makeNavFailureResult("Zones walkable introuvables.");
   }
   let trianglePath;
   if (startTri === goalTri) {
@@ -4498,33 +4919,25 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
       startPlane: startTri.plane?.id || null,
       goalPlane: goalTri.plane?.id || null
     });
-    return buildDirectNavPath(
-      safeStart,
-      safeTarget,
-      "Pas de liaison navmesh, trajectoire directe.",
-      planeHints
-    );
-  }
-  if (trianglePath.length === 1) {
-    return buildDirectNavPath(safeStart, safeTarget, "Même triangle, trajectoire directe.", planeHints);
+    return makeNavFailureResult("Pas de liaison navmesh.");
   }
   const segmented = splitTrianglePathByPlane(trianglePath, safeStart, safeTarget);
   if (!segmented || !segmented.length) {
     logNavFallback("segment_split_failed");
-    return buildDirectNavPath(safeStart, safeTarget, "Segments navmesh invalides.", planeHints);
+    return makeNavFailureResult("Segments navmesh invalides.");
   }
   const combinedPath = [];
   for (let i = 0; i < segmented.length; i++) {
     const segment = segmented[i];
     if (!segment?.startPoint || !segment?.endPoint || !segment.triangles?.length) {
       logNavFallback("segment_invalid", { index: i, planeId: segment?.plane?.id || null });
-      return buildDirectNavPath(safeStart, safeTarget, "Segment navmesh incomplet.", planeHints);
+      return makeNavFailureResult("Segment navmesh incomplet.");
     }
     const portals = buildPortalSequence(segment.triangles);
     const segmentPath = stringPull(portals || [], segment.startPoint, segment.endPoint);
     if (!segmentPath || !segmentPath.length) {
       logNavFallback("stringpull_failed", { planeId: segment.plane?.id || null, index: i });
-      return buildDirectNavPath(safeStart, safeTarget, "Chemin de segment invalide.", planeHints);
+      return makeNavFailureResult("Chemin de segment invalide.");
     }
     let enriched = segmentPath.map(pt => ({
       x: pt.x,
@@ -4546,6 +4959,13 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
         });
       }
     }
+    enriched = enforceSteepSegmentPath(enriched, segment);
+    enriched = enforceObstacleSafePath(
+      enriched,
+      segment,
+      i === 0,
+      i === segmented.length - 1
+    );
     if (combinedPath.length && enriched.length) {
       const lastCombined = combinedPath[combinedPath.length - 1];
       if (
@@ -4563,7 +4983,7 @@ function computeNavPath(startPoint, targetPoint, options = {}) {
   }
   if (combinedPath.length < 2) {
     logNavFallback("combined_path_short");
-    return buildDirectNavPath(safeStart, safeTarget, "Chemin combiné insuffisant.", planeHints);
+    return makeNavFailureResult("Chemin combiné insuffisant.");
   }
   return {
     points: combinedPath,
@@ -4628,63 +5048,6 @@ function splitTrianglePathByPlane(trianglePath, startPoint, endPoint) {
   }
   segments.push(currentSegment);
   return segments;
-}
-
-function buildOrthogonalNavPath(startPoint, targetPoint, reason = "", planeHint = {}, meta = null) {
-  const safeStart = { x: startPoint?.x ?? 0, y: startPoint?.y ?? 0 };
-  const safeTarget = { x: targetPoint?.x ?? safeStart.x, y: targetPoint?.y ?? safeStart.y };
-  const startPlane = planeHint.startPlane || null;
-  const targetPlane = planeHint.targetPlane || startPlane || null;
-  if (FORCE_ORTHOGONAL_AUTO_PATH && startPlane && startPlane === targetPlane) {
-    const gridPath = computePlaneGridPath(startPlane, { x: safeStart.x, y: safeStart.y }, { x: safeTarget.x, y: safeTarget.y });
-    if (gridPath && gridPath.length >= 2) {
-      const result = {
-        points: gridPath,
-        meta: {
-          usedNavMesh: false,
-          status: reason || "Trajectoire orthogonale."
-        }
-      };
-      if (meta && typeof meta === "object") {
-        Object.assign(result.meta, meta);
-      }
-      return result;
-    }
-  }
-  const points = buildSimpleOrthogonalPath(safeStart, safeTarget, startPlane, targetPlane);
-  const result = {
-    points,
-    meta: {
-      usedNavMesh: false,
-      status: reason || "Trajectoire orthogonale."
-    }
-  };
-  if (meta && typeof meta === "object") {
-    Object.assign(result.meta, meta);
-  }
-  return result;
-}
-
-function buildSimpleOrthogonalPath(startPoint, endPoint, startPlane, endPlane) {
-  const points = [];
-  const pushPoint = (x, y, plane) => {
-    if (!points.length || Math.abs(points[points.length - 1].x - x) > NAV_POINT_TOLERANCE ||
-        Math.abs(points[points.length - 1].y - y) > NAV_POINT_TOLERANCE) {
-      points.push({ x, y, plane });
-    }
-  };
-  pushPoint(startPoint.x, startPoint.y, startPlane);
-  if (
-    Math.abs(startPoint.x - endPoint.x) > NAV_POINT_TOLERANCE &&
-    Math.abs(startPoint.y - endPoint.y) > NAV_POINT_TOLERANCE
-  ) {
-    pushPoint(endPoint.x, startPoint.y, startPlane);
-  }
-  pushPoint(endPoint.x, endPoint.y, endPlane);
-  if (points.length < 2) {
-    pushPoint(endPoint.x, endPoint.y, endPlane);
-  }
-  return points;
 }
 
 function findTrianglePath(startTri, goalTri, targetPoint) {
@@ -5515,6 +5878,7 @@ function updateRunModeUI() {
     runSceneButton.classList.toggle("active", isRunMode);
     runSceneButton.disabled = !!pendingAttachment && !isRunMode;
   }
+  navMeshDebugGroup.visible = true;
   if (addPlaneButton) addPlaneButton.disabled = isRunMode || !!pendingAttachment || !activePlane;
   if (addPlaneFreeButton) addPlaneFreeButton.disabled = isRunMode || !!pendingAttachment;
   if (planeHeightInput) planeHeightInput.disabled = isRunMode || !activePlane;
@@ -6757,6 +7121,13 @@ if (maskBrushSlider) {
   maskBrushSlider.addEventListener("input", () => updateMaskBrushSize());
   updateMaskBrushSize();
 }
+if (maskShapeSquareButton) {
+  maskShapeSquareButton.addEventListener("click", () => setMaskBrushShape("square"));
+}
+if (maskShapeRoundButton) {
+  maskShapeRoundButton.addEventListener("click", () => setMaskBrushShape("round"));
+}
+updateMaskBrushShapeButtons();
 
 if (maskEditorCanvas) {
   maskEditorCanvas.addEventListener("pointerdown", handleMaskPointerDown);
@@ -7176,7 +7547,14 @@ function handleRunModeClick(event) {
       return;
     }
     const hit = groundHits[0].point;
-    navPoint = { x: hit.x, y: hit.y };
+    const nearest = findNearestWalkableNavPoint(hit, runPlane || null);
+    if (nearest) {
+      navPoint = { x: nearest.navPoint.x, y: nearest.navPoint.y };
+      targetPlane = nearest.plane;
+    } else {
+      updateRunPathPanel({ status: "Aucune zone accessible à proximité." });
+      return;
+    }
   }
   if (!navPoint) return;
   requestRunClickPath({ x: navPoint.x, y: navPoint.y }, targetPlane);
