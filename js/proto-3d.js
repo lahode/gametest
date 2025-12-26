@@ -80,6 +80,8 @@ const editSpriteButton = document.getElementById("btn-edit-sprite");
 const maskEditorOverlay = document.getElementById("mask-editor");
 const maskEditorCanvas = document.getElementById("mask-editor-canvas");
 const maskEditorCtx = maskEditorCanvas ? maskEditorCanvas.getContext("2d") : null;
+const maskCursorCanvas = document.createElement("canvas");
+const maskCursorCtx = maskCursorCanvas.getContext("2d");
 const maskApplyButton = document.getElementById("mask-apply");
 const maskCancelButton = document.getElementById("mask-cancel");
 const maskToolToggleButton = document.getElementById("mask-tool-toggle");
@@ -102,6 +104,8 @@ const SCENE_LIST_STORAGE_KEY = "proto3d.sceneList";
 const DEFAULT_BACKGROUND_IMAGE = "assets/bg-exterieur.png";
 const DEFAULT_SAVE_ENDPOINT = PROTO_CONFIG.saveUrl || "/save-proto-scene";
 const DEFAULT_DELETE_ENDPOINT = PROTO_CONFIG.deleteSceneUrl || "/delete-proto-scene";
+const SPRITE_DEBUG_LOG = true;
+const FORCE_FIXED_SPRITE_SIZE = true;
 let sceneDirty = false;
 let lastSavedSnapshot = null;
 let sceneConfirmDialogActive = false;
@@ -590,9 +594,36 @@ function generateSceneId(base = "scene") {
 }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(window.devicePixelRatio || 1);
-renderer.setSize(window.innerWidth, window.innerHeight);
-syncViewportStageSize(window.innerWidth, window.innerHeight);
+// Retina activé par défaut, toggle interne (UI supprimée).
+let useRetinaScale = true;
+function applyRendererScale() {
+  const cssWidth =
+    viewportCanvasHost?.clientWidth ||
+    viewportWrapper?.clientWidth ||
+    viewportStage?.clientWidth ||
+    window.innerWidth;
+  const cssHeight =
+    viewportCanvasHost?.clientHeight ||
+    viewportWrapper?.clientHeight ||
+    viewportStage?.clientHeight ||
+    window.innerHeight;
+  const targetPixelRatio = useRetinaScale ? window.devicePixelRatio || 1 : 1;
+  renderer.setPixelRatio(targetPixelRatio);
+  renderer.setSize(cssWidth, cssHeight);
+  syncViewportStageSize(cssWidth, cssHeight);
+  renderer.domElement.style.width = `${cssWidth}px`;
+  renderer.domElement.style.height = `${cssHeight}px`;
+  console.log("[Viewport] applyRendererScale", {
+    cssWidth,
+    cssHeight,
+    pixelRatio: targetPixelRatio,
+    domWidth: renderer.domElement.width,
+    domHeight: renderer.domElement.height,
+    styleWidth: renderer.domElement.style.width,
+    styleHeight: renderer.domElement.style.height
+  });
+}
+applyRendererScale();
 if (viewportCanvasHost) {
   viewportCanvasHost.appendChild(renderer.domElement);
 } else {
@@ -733,6 +764,8 @@ const tmpPlanesRootLocal = new THREE.Vector3();
 const tmpNormal = new THREE.Vector3();
 const tmpQuaternion = new THREE.Quaternion();
 const tmpHeightVector = new THREE.Vector3();
+const tmpRayDirection = new THREE.Vector3();
+const detourPointerNDC = new THREE.Vector2();
 const tmpHeightOffset = new THREE.Vector3();
 const tmpGuideBase = new THREE.Vector3();
 const tmpPivotVector = new THREE.Vector3();
@@ -984,6 +1017,40 @@ controls.update();
 
 const objectsGroup = new THREE.Group();
 scene.add(objectsGroup);
+const spriteHighlightMaterial = new THREE.LineBasicMaterial({
+  color: 0x8ef9ff,
+  transparent: true,
+  opacity: 0.9,
+  depthTest: false,
+  depthWrite: false
+});
+const spriteHighlightGeometry = new THREE.BufferGeometry();
+const spriteHighlight = new THREE.LineLoop(spriteHighlightGeometry, spriteHighlightMaterial);
+spriteHighlight.visible = false;
+spriteHighlight.renderOrder = 10000;
+scene.add(spriteHighlight);
+
+function logSpriteSummary(reason = "") {
+  const entries = sceneObjects.map(obj => ({
+    id: obj.id,
+    name: obj.name,
+    hasMesh: !!obj.spriteMesh,
+    hidden: !!obj.spriteHidden,
+    parent: obj.spriteMesh?.parent === backgroundSpriteLayer ? "backgroundLayer" : obj.spriteMesh?.parent === objectsGroup ? "objectsGroup" : "other",
+    visible: !!obj.spriteMesh?.visible,
+    position: obj.spriteMesh ? obj.spriteMesh.position.clone() : null,
+    scale: obj.spriteMesh ? obj.spriteMesh.scale.clone() : null
+  }));
+  console.log("[Sprites]", reason, {
+    backgroundLayerVisible: backgroundSpriteLayer?.visible,
+    backgroundLayerChildren: backgroundSpriteLayer?.children?.length || 0,
+    objectsGroupChildren: objectsGroup.children.length,
+    entries
+  });
+}
+if (typeof window !== "undefined") {
+  window.__logSprites = logSpriteSummary;
+}
 
 const ambient = new THREE.AmbientLight(0xffffff, 0.7);
 scene.add(ambient);
@@ -999,6 +1066,7 @@ navMeshDebugGroup.add(navMeshPolys);
 scene.add(navMeshDebugGroup);
 
 const loader = new THREE.TextureLoader();
+let backgroundSpriteLayer = null;
 function ensureBackgroundPlane() {
   if (backgroundPlane) return backgroundPlane;
   const geometry = new THREE.PlaneGeometry(1, 1);
@@ -1010,7 +1078,31 @@ function ensureBackgroundPlane() {
   backgroundPlane.position.set(0, 0, -backgroundDistance);
   backgroundPlane.visible = false;
   camera.add(backgroundPlane);
+  backgroundSpriteLayer = new THREE.Group();
+  backgroundSpriteLayer.frustumCulled = false;
+  backgroundSpriteLayer.renderOrder = 9800;
+  backgroundSpriteLayer.position.set(0, 0, 0.002);
+  backgroundSpriteLayer.onBeforeRender = () => {
+    // Clear depth so 2D detour sprites are always on top of the backdrop.
+    renderer?.clearDepth();
+  };
+  backgroundPlane.add(backgroundSpriteLayer);
   return backgroundPlane;
+}
+
+function ensureBackgroundSpriteLayer() {
+  const plane = ensureBackgroundPlane();
+  if (!backgroundSpriteLayer) {
+    backgroundSpriteLayer = new THREE.Group();
+    backgroundSpriteLayer.frustumCulled = false;
+    backgroundSpriteLayer.renderOrder = 9800;
+    backgroundSpriteLayer.position.set(0, 0, 0.002);
+    backgroundSpriteLayer.onBeforeRender = () => {
+      renderer?.clearDepth();
+    };
+    plane.add(backgroundSpriteLayer);
+  }
+  return backgroundSpriteLayer;
 }
 
 function disposeTexture(texture) {
@@ -1088,7 +1180,7 @@ const walkPlane = new THREE.Mesh(
 walkPlane.position.set(0, 0, 0);
 scene.add(walkPlane);
 
-const walkGrid = new THREE.GridHelper(500, 20, 0x66ffd9, 0x1dffb5);
+const walkGrid = new THREE.GridHelper(1000, 40, 0x66ffd9, 0x1dffb5);
 walkGrid.material.opacity = 0.7;
 walkGrid.material.transparent = true;
 walkGrid.material.depthWrite = false;
@@ -1253,13 +1345,23 @@ function createObjectSprite(source, onReady) {
     map: texture,
     transparent: true,
     depthWrite: false,
-    depthTest: false
+    depthTest: false,
+    sizeAttenuation: true,
+    toneMapped: false,
+    opacity: 1,
+    alphaTest: 0.001,
+    color: 0xffffff
   });
   const sprite = new THREE.Sprite(material);
+  sprite.frustumCulled = false;
   sprite.center.set(0.5, 0);
   sprite.renderOrder = 40;
   sprite.scale.set(80, 80, 1);
   return { texture, mesh: sprite };
+}
+
+function getObjectSpriteParent(object) {
+  return objectsGroup;
 }
 
 function destroyObjectSpriteMesh(object) {
@@ -1269,7 +1371,9 @@ function destroyObjectSpriteMesh(object) {
   }
   object.spriteMesh.material?.dispose?.();
   object.spriteMesh.geometry?.dispose?.();
-  objectsGroup.remove(object.spriteMesh);
+  if (object.spriteMesh.parent) {
+    object.spriteMesh.parent.remove(object.spriteMesh);
+  }
   object.spriteMesh = null;
   object.spriteTexture = null;
 }
@@ -1280,7 +1384,8 @@ function ensureObjectSpriteVisible(object) {
     const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
     object.spriteMesh = spriteData.mesh;
     object.spriteTexture = spriteData.texture;
-    objectsGroup.add(spriteData.mesh);
+    const parentGroup = getObjectSpriteParent(object);
+    parentGroup?.add(spriteData.mesh);
   }
   updateSceneObjectTransform(object);
 }
@@ -1299,7 +1404,8 @@ function setObjectSpriteHidden(object, hidden) {
     const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
     object.spriteMesh = spriteData.mesh;
     object.spriteTexture = spriteData.texture;
-    objectsGroup.add(spriteData.mesh);
+    const parentGroup = getObjectSpriteParent(object);
+    parentGroup?.add(spriteData.mesh);
   }
   ensureObjectSpriteVisible(object);
 }
@@ -1316,6 +1422,38 @@ function applySpriteAutoSize(object, texture) {
   ensureObjectAutoSize(object);
   const image = texture.image;
   if (!image || !image.width || !image.height) return;
+  // Si la taille fixe est déjà définie et l'auto-size désactivé, ne pas écraser les valeurs existantes
+  if (
+    FORCE_FIXED_SPRITE_SIZE &&
+    object.fixedScreenSizePx &&
+    object.autoSize.width === false &&
+    object.autoSize.height === false
+  ) {
+    return;
+  }
+  if (FORCE_FIXED_SPRITE_SIZE) {
+    if (!object.fixedScreenSizePx) {
+      const pr = renderer?.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio || 1;
+      object.fixedScreenSizePx = { width: image.width / pr, height: image.height / pr };
+    }
+    object.autoSize.width = false;
+    object.autoSize.height = false;
+    const plane = getObjectPlane(object);
+    const center2D = getObjectPolygonCenter2D(object);
+    const pixelScale = plane ? getBillboardPixelScaleAtPlanePoint(plane, center2D) : null;
+    const worldW =
+      object.fixedScreenSizePx && pixelScale?.x ? object.fixedScreenSizePx.width / pixelScale.x : image.width;
+    const worldH =
+      object.fixedScreenSizePx && pixelScale?.y ? object.fixedScreenSizePx.height / pixelScale.y : image.height;
+    if (Number.isFinite(worldW) && worldW > 0) object.width = worldW;
+    if (Number.isFinite(worldH) && worldH > 0) object.height = worldH;
+    if (object === activeObject) {
+      if (objectWidthInput) objectWidthInput.value = Math.round(object.width || worldW || 0);
+      if (objectHeightInput) objectHeightInput.value = Math.round(object.height || worldH || 0);
+    }
+    updateSceneObjectTransform(object);
+    return;
+  }
   let changed = false;
   const plane = getObjectPlane(object);
   const center2D = getObjectPolygonCenter2D(object);
@@ -1329,6 +1467,10 @@ function applySpriteAutoSize(object, texture) {
   if (object.autoSize.height && Number.isFinite(heightUnits) && heightUnits > 0) {
     object.height = heightUnits;
     changed = true;
+  }
+  if (changed && object.spriteOffset) {
+    // Bottom-center anchor, no vertical shift needed.
+    object.spriteOffset.y = 0;
   }
   if (changed) {
     if (object === activeObject) {
@@ -1886,48 +2028,126 @@ function computeScreenRenderOrder(worldPosition, bias = 0) {
 
 function updateObjectRenderOrder(object) {
   if (!object?.spriteMesh) return;
-  object.spriteMesh.renderOrder = computeScreenRenderOrder(object.spriteMesh.position, 10);
+  const worldPos = tmpWorldPosition.set(0, 0, 0);
+  object.spriteMesh.getWorldPosition(worldPos);
+  if (object.spriteMesh.parent === backgroundSpriteLayer) {
+    // Keep detour sprites above the background and other geometry.
+    object.spriteMesh.renderOrder = 9900;
+  } else {
+    const baseOrder = 10;
+    object.spriteMesh.renderOrder = computeScreenRenderOrder(worldPos, baseOrder);
+  }
+}
+
+function updateSpriteHighlight(targetObject) {
+  if (!spriteHighlight || !spriteHighlightMaterial) return;
+  if (!targetObject || !targetObject.spriteMesh || targetObject.spriteHidden || !targetObject.spriteMesh.visible) {
+    spriteHighlight.visible = false;
+    return;
+  }
+  const mesh = targetObject.spriteMesh;
+  const w = mesh.scale.x || 0;
+  const h = mesh.scale.y || 0;
+  const cx = mesh.center?.x ?? 0.5;
+  const cy = mesh.center?.y ?? 0.5;
+  const left = -cx * w;
+  const right = (1 - cx) * w;
+  const bottom = -cy * h;
+  const top = (1 - cy) * h;
+  const corners = [
+    new THREE.Vector3(left, bottom, 0),
+    new THREE.Vector3(right, bottom, 0),
+    new THREE.Vector3(right, top, 0),
+    new THREE.Vector3(left, top, 0)
+  ];
+  const positions = [];
+  corners.forEach(corner => {
+    const worldCorner = mesh.localToWorld(corner.clone());
+    positions.push(worldCorner.x, worldCorner.y, worldCorner.z);
+  });
+  // close loop
+  positions.push(positions[0], positions[1], positions[2]);
+  spriteHighlightGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  spriteHighlightGeometry.computeBoundingSphere();
+  spriteHighlight.visible = true;
+  if (SPRITE_DEBUG_LOG && targetObject === activeObject) {
+    const img = targetObject.spriteTexture?.image;
+    const imgSize = img ? `${img.width}x${img.height}` : "n/a";
+    console.log("[SpriteDebug] highlight", {
+      id: targetObject.id,
+      name: targetObject.name,
+      meshPos: mesh.position.clone(),
+      meshScale: mesh.scale.clone(),
+      meshCenter: mesh.center ? mesh.center.clone?.() || { x: mesh.center.x, y: mesh.center.y } : { x: 0.5, y: 0.5 },
+      imageSize: imgSize,
+      detourBounds: targetObject.detourData?.bounds || null,
+      anchorLocal: targetObject.detourData?.anchorLocal || null,
+      anchorWorld: targetObject.detourData?.anchorWorld || null
+    });
+  }
 }
 
 function updateSceneObjectTransform(object) {
   if (!object) return;
-  const plane = getObjectPlane(object);
-  if (!plane?.root) {
-    if (object.spriteMesh) object.spriteMesh.visible = false;
-    updateObjectCollisionVisual(object, plane);
-    if (object === activeObject) {
-      updateObjectHandlePositions();
-    }
-    return;
+  const desiredParent = getObjectSpriteParent(object);
+  if (object.spriteMesh && object.spriteMesh.parent !== desiredParent) {
+    object.spriteMesh.parent?.remove(object.spriteMesh);
+    desiredParent?.add(object.spriteMesh);
   }
-  plane.root.updateWorldMatrix(true, false);
-  if (object.spriteMesh && !object.spriteHidden) {
+  const plane = getObjectPlane(object);
+  if (plane?.root && object.spriteMesh && !object.spriteHidden) {
+    const isScreenFixed = !!object.fixedScreenSizePx;
+    if (object.spriteMesh.material) {
+      const desiredAttenuation = !isScreenFixed;
+      if (object.spriteMesh.material.sizeAttenuation !== desiredAttenuation) {
+        object.spriteMesh.material.sizeAttenuation = desiredAttenuation;
+        object.spriteMesh.material.needsUpdate = true;
+      }
+    }
+    object.spriteMesh.material.depthTest = false;
+    object.spriteMesh.material.depthWrite = false;
+    plane.root.updateWorldMatrix(true, false);
     object.spriteMesh.visible = true;
-    const center = getObjectPolygonCenter2D(object);
+    const anchor = getObjectPolygonCenter2D(object);
     const offsetX = Number.isFinite(object.spriteOffset?.x) ? object.spriteOffset.x : 0;
     const offsetY = Number.isFinite(object.spriteOffset?.y) ? object.spriteOffset.y : 0;
     const offsetZ = Number.isFinite(object.spriteOffset?.z) ? object.spriteOffset.z : 0;
-    tmpLocalPosition.set(center.x + offsetX, center.y + offsetY, offsetZ);
+    tmpLocalPosition.set(anchor.x + offsetX, anchor.y + offsetY, offsetZ);
     plane.root.localToWorld(tmpWorldPosition.copy(tmpLocalPosition));
     object.spriteMesh.position.copy(tmpWorldPosition);
-    let width = Number.isFinite(object.width) ? object.width : 80;
-    let height = Number.isFinite(object.height) ? object.height : 80;
-    if (object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
+    if (isScreenFixed && object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
       const screenScale = getBillboardPixelScaleAtWorldPoint(object.spriteMesh.position);
-      if (screenScale) {
-        width = object.fixedScreenSizePx.width / screenScale.x;
-        height = object.fixedScreenSizePx.height / screenScale.y;
+      if (screenScale?.x && screenScale?.y) {
+        const worldW = object.fixedScreenSizePx.width / screenScale.x;
+        const worldH = object.fixedScreenSizePx.height / screenScale.y;
+        object.spriteMesh.scale.set(worldW, worldH, 1);
+      } else {
+        object.spriteMesh.scale.set(object.fixedScreenSizePx.width, object.fixedScreenSizePx.height, 1);
       }
+    } else {
+      let width = Number.isFinite(object.width) ? object.width : 80;
+      let heightVal = Number.isFinite(object.height) ? object.height : 80;
+      if (object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
+        const screenScale = getBillboardPixelScaleAtWorldPoint(object.spriteMesh.position);
+        if (screenScale) {
+          width = object.fixedScreenSizePx.width / screenScale.x;
+          heightVal = object.fixedScreenSizePx.height / screenScale.y;
+        }
+      }
+      object.spriteMesh.scale.set(width, heightVal, 1);
     }
-    object.spriteMesh.scale.set(width, height, 1);
     updateObjectRenderOrder(object);
   } else if (object.spriteMesh) {
     object.spriteMesh.visible = false;
+  }
+  if (plane?.root) {
+    plane.root.updateWorldMatrix(true, false);
   }
   updateObjectCollisionVisual(object, plane);
   if (object === activeObject) {
     updateObjectHandlePositions();
   }
+  updateSpriteHighlight(object === activeObject ? object : null);
   invalidateRunNavigationGrid();
 }
 
@@ -1941,14 +2161,18 @@ function updateSceneObjectSprite(object) {
   const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
   object.spriteMesh = spriteData.mesh;
   object.spriteTexture = spriteData.texture;
-  objectsGroup.add(spriteData.mesh);
+  const parentGroup = getObjectSpriteParent(object);
+  parentGroup?.add(spriteData.mesh);
   if (previous) {
     if (previous.material?.map) previous.material.map.dispose?.();
     previous.material?.dispose?.();
     previous.geometry?.dispose?.();
-    objectsGroup.remove(previous);
+    previous.parent?.remove(previous);
   }
   updateSceneObjectTransform(object);
+  if (object === activeObject) {
+    logSpriteSummary("updateSceneObjectSprite");
+  }
 }
 
 function clearAllObjects() {
@@ -1999,6 +2223,8 @@ function setActiveObject(object) {
   updateObjectForm();
   updateObjectCollisionVisibility();
   updateHandleOverlayPositions();
+  updateSpriteHighlight(activeObject);
+  logSpriteSummary("setActiveObject");
 }
 
 function refreshObjectsList() {
@@ -2319,14 +2545,42 @@ async function finalizeDetourPolygon() {
     window.alert("Aucun plan disponible pour l'objet.");
     return;
   }
-  const planePolygon = detourSession.planePoints.length
+  const planePolygonCandidates = detourSession.planePoints.length
     ? detourSession.planePoints.map(pt => ({
         x: pt.x,
         z: pt.z
       }))
-    : plane.polygon.slice();
-  const planeBounds = detourSession.planePoints.length >= 2 ? getPlanePolygonBounds(planePolygon) : null;
-  const polygonCenter = planePolygon.length ? getPolygonCenter2D(planePolygon) : getPlaneCenter2D(plane);
+    : [];
+  if (!planePolygonCandidates.length && detourCanvas) {
+    const overlayRect = detourCanvas.getBoundingClientRect();
+    const canvasWidth = detourCanvas.width || overlayRect.width || 1;
+    const canvasHeight = detourCanvas.height || overlayRect.height || 1;
+    detourSession.polygon.forEach(pt => {
+      const clientX = overlayRect.left + (pt.x / canvasWidth) * overlayRect.width;
+      const clientY = overlayRect.top + (pt.y / canvasHeight) * overlayRect.height;
+      const projected = getPlaneIntersectionFromClientPoint(clientX, clientY, plane, { allowBehind: true });
+      if (projected) {
+        planePolygonCandidates.push({ x: projected.x, z: -projected.y });
+      }
+    });
+  }
+  const planePolygonRaw = planePolygonCandidates.length ? planePolygonCandidates : plane.polygon.slice();
+  const polygonCenterRaw = planePolygonRaw.length ? getPolygonCenter2D(planePolygonRaw) : getPlaneCenter2D(plane);
+  const planePolygonForAnchor =
+    planePolygonRaw.length > 0
+      ? planePolygonRaw.map(pt => {
+          const vec2 = { x: pt.x, y: -pt.z };
+          const clampedVec = { x: vec2.x, y: vec2.y };
+          clampPointToPolygon(plane, clampedVec);
+          return { x: clampedVec.x, z: -clampedVec.y };
+        })
+      : plane.polygon.slice();
+  const planeBounds =
+    planePolygonForAnchor.length >= 2 ? getPlanePolygonBounds(planePolygonForAnchor) : null;
+  const polygonCenterForAnchor =
+    planePolygonForAnchor.length ? getPolygonCenter2D(planePolygonForAnchor) : polygonCenterRaw;
+  const anchorFromPlaneRaw =
+    planePolygonRaw.length >= 2 ? getPolygonBottomAnchor2D(planePolygonRaw) : null;
   let screenWidthPx = null;
   let screenHeightPx = null;
   let screenMinX = Infinity;
@@ -2346,14 +2600,14 @@ async function finalizeDetourPolygon() {
   let inferredWidth = null;
   let inferredHeight = null;
   if ((inferredWidth == null || inferredHeight == null) && screenWidthPx != null && screenHeightPx != null) {
-    const billboardScale = getBillboardPixelScaleAtPlanePoint(plane, polygonCenter);
+    const billboardScale = getBillboardPixelScaleAtPlanePoint(plane, polygonCenterRaw);
     if (billboardScale) {
       if (inferredWidth == null) inferredWidth = screenWidthPx / billboardScale.x;
       if (inferredHeight == null) inferredHeight = screenHeightPx / billboardScale.y;
     }
   }
   if ((inferredWidth == null || inferredHeight == null) && screenWidthPx != null && screenHeightPx != null) {
-    const pixelScale = getPlanePixelScale(plane, polygonCenter);
+    const pixelScale = getPlanePixelScale(plane, polygonCenterRaw);
     if (pixelScale) {
       if (inferredWidth == null) inferredWidth = screenWidthPx / pixelScale.x;
       if (inferredHeight == null) inferredHeight = screenHeightPx / pixelScale.y;
@@ -2364,8 +2618,9 @@ async function finalizeDetourPolygon() {
     if (inferredHeight == null && planeBounds.height > 0) inferredHeight = planeBounds.height;
   }
   let bottomLocal2D = null;
-  const anchorFromPlane = detourSession.planePoints.length >= 2 ? getPolygonBottomAnchor2D(detourSession.planePoints) : null;
-  let anchorFromScreen = null;
+  const anchorFromPlane =
+    planePolygonForAnchor.length >= 2 ? getPolygonBottomAnchor2D(planePolygonForAnchor) : null;
+  let anchorFromScreenRaw = null;
   if (detourCanvas && Number.isFinite(screenMinX) && Number.isFinite(screenMaxX) && Number.isFinite(screenMaxY)) {
     const overlayRect = detourCanvas.getBoundingClientRect();
     const canvasWidth = detourCanvas.width || overlayRect.width || 1;
@@ -2374,39 +2629,61 @@ async function finalizeDetourPolygon() {
     const bottomCanvasY = screenMaxY;
     const clientX = overlayRect.left + (bottomCenterCanvasX / canvasWidth) * overlayRect.width;
     const clientY = overlayRect.top + (bottomCanvasY / canvasHeight) * overlayRect.height;
-    const bottomLocal = getPlaneIntersectionFromClientPoint(clientX, clientY, plane);
+    const bottomLocal = getPlaneIntersectionFromClientPoint(clientX, clientY, plane, { allowBehind: true });
     if (bottomLocal) {
-      anchorFromScreen = { x: bottomLocal.x, y: -bottomLocal.y };
+      anchorFromScreenRaw = { x: bottomLocal.x, y: -bottomLocal.y };
     }
   }
-  if (anchorFromPlane && anchorFromScreen) {
-    bottomLocal2D = { x: anchorFromScreen.x, y: anchorFromPlane.y };
+  const anchorFromPlaneClamped =
+    planePolygonForAnchor.length >= 2 ? getPolygonBottomAnchor2D(planePolygonForAnchor) : null;
+  let anchorFromScreenClamped = null;
+  if (anchorFromScreenRaw) {
+    const copy = { x: anchorFromScreenRaw.x, y: anchorFromScreenRaw.y };
+    clampPointToPolygon(plane, copy);
+    anchorFromScreenClamped = copy;
+  }
+  if (anchorFromPlaneClamped && anchorFromScreenClamped) {
+    bottomLocal2D = { x: anchorFromScreenClamped.x, y: anchorFromPlaneClamped.y };
   } else {
-    bottomLocal2D = anchorFromPlane || anchorFromScreen || null;
+    bottomLocal2D = anchorFromPlaneClamped || anchorFromScreenClamped || null;
   }
-  const collisionCenter = bottomLocal2D || polygonCenter;
+  const collisionCenter = bottomLocal2D || anchorFromScreenRaw || polygonCenterForAnchor || polygonCenterRaw;
   const collisionPolygon = createDefaultObjectPolygon(collisionCenter, 20);
-  const spriteOffset = {
-    x: bottomLocal2D ? bottomLocal2D.x - collisionCenter.x : 0,
-    y: bottomLocal2D ? bottomLocal2D.y - collisionCenter.y : 0,
-    z: 0
-  };
-  let fixedScreenSizePx = null;
-  if (screenWidthPx != null && screenHeightPx != null) {
-    fixedScreenSizePx = { width: screenWidthPx, height: screenHeightPx };
-  } else if (capture.bounds?.width && capture.bounds?.height) {
-    fixedScreenSizePx = { width: capture.bounds.width, height: capture.bounds.height };
+  const spriteAnchor2D = anchorFromPlaneRaw || anchorFromScreenRaw || polygonCenterRaw;
+  const spriteAnchorLocal = spriteAnchor2D ? { x: spriteAnchor2D.x, y: spriteAnchor2D.y } : null;
+  let spriteAnchorWorld = null;
+  if (spriteAnchorLocal && plane?.root) {
+    const local = new THREE.Vector3(spriteAnchorLocal.x, spriteAnchorLocal.y, 0);
+    plane.root.updateWorldMatrix(true, false);
+    spriteAnchorWorld = plane.root.localToWorld(local);
   }
+  const spriteOffset = { x: 0, y: 0, z: 0 };
+  const fixedScreenSizePx = {
+    width: capture.bounds.width,
+    height: capture.bounds.height
+  };
+  const pixelScale = getBillboardPixelScaleAtPlanePoint(plane, polygonCenterRaw);
+  const pr = renderer?.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio || 1;
+  const scaleDivisorX = pixelScale?.x || null;
+  const scaleDivisorY = pixelScale?.y || null;
+  const targetWidth = scaleDivisorX ? (capture.bounds.width / pr) / scaleDivisorX : undefined;
+  const targetHeight = scaleDivisorY ? (capture.bounds.height / pr) / scaleDivisorY : undefined;
   const sceneObject = createSceneObject({
     plane,
     polygon: collisionPolygon,
     sprite: capture.dataUrl,
     detourPolygon: detourSession.polygon.map(pt => ({ x: pt.x, y: pt.y })),
-    detourData: { bounds: capture.bounds },
-    width: inferredWidth ?? undefined,
-    height: inferredHeight ?? undefined,
+    detourData: {
+      bounds: capture.bounds,
+      anchor: spriteAnchor2D || null
+    },
+    width: FORCE_FIXED_SPRITE_SIZE ? targetWidth ?? capture.bounds.width : targetWidth ?? undefined,
+    height: FORCE_FIXED_SPRITE_SIZE ? targetHeight ?? capture.bounds.height : targetHeight ?? undefined,
     spriteOffset,
-    fixedScreenSizePx
+    fixedScreenSizePx: FORCE_FIXED_SPRITE_SIZE
+      ? { width: capture.bounds.width / pr, height: capture.bounds.height / pr }
+      : fixedScreenSizePx,
+    autoSize: FORCE_FIXED_SPRITE_SIZE ? { width: false, height: false } : { width: false, height: false }
   });
   sceneObjects.push(sceneObject);
   setActivePlane(plane);
@@ -2430,9 +2707,29 @@ async function captureDetourSprite(session) {
   if (!image || !image.width || !image.height) return null;
   const scaleX = image.width / (backgroundRect.width || 1);
   const scaleY = image.height / (backgroundRect.height || 1);
+  const canvasWidth = detourCanvas.width || overlayRect.width || 1;
+  const canvasHeight = detourCanvas.height || overlayRect.height || 1;
+  const rendererRect = renderer.domElement.getBoundingClientRect();
   const points = session.polygon.map(pt => {
-    const screenX = pt.x + overlayRect.left - backgroundRect.left;
-    const screenY = pt.y + overlayRect.top - backgroundRect.top;
+    const clientX = overlayRect.left + (pt.x / canvasWidth) * overlayRect.width;
+    const clientY = overlayRect.top + (pt.y / canvasHeight) * overlayRect.height;
+    let projectedPoint = null;
+    if (rendererRect.width && rendererRect.height) {
+      const ndcX = ((clientX - rendererRect.left) / rendererRect.width) * 2 - 1;
+      const ndcY = -((clientY - rendererRect.top) / rendererRect.height) * 2 + 1;
+      detourPointerNDC.set(ndcX, ndcY);
+      raycaster.setFromCamera(detourPointerNDC, camera);
+      const hit = raycaster.intersectObject(backgroundPlane, false)[0];
+      if (hit?.uv) {
+        projectedPoint = {
+          x: hit.uv.x * image.width,
+          y: (1 - hit.uv.y) * image.height
+        };
+      }
+    }
+    if (projectedPoint) return projectedPoint;
+    const screenX = clientX - backgroundRect.left;
+    const screenY = clientY - backgroundRect.top;
     return {
       x: screenX * scaleX,
       y: screenY * scaleY
@@ -2470,7 +2767,14 @@ async function captureDetourSprite(session) {
   ctx.restore();
   return {
     dataUrl: targetCanvas.toDataURL("image/png"),
-    bounds: { x: minX, y: minY, width, height }
+    bounds: {
+      x: minX,
+      y: minY,
+      width,
+      height,
+      imageWidth: image.width,
+      imageHeight: image.height
+    }
   };
 }
 
@@ -2502,9 +2806,10 @@ function openMaskEditor(object) {
   maskEditorState.pointerDown = false;
   maskEditorState.lineAnchor = null;
   maskEditorOverlay.classList.add("visible");
-  maskEditorState.tool = "paint";
+  maskEditorState.tool = "erase";
   updateMaskToolLabel();
   updateMaskBrushShapeButtons();
+  updateMaskCursor();
   loadMaskImage(object.sprite);
 }
 
@@ -2566,6 +2871,7 @@ function closeMaskEditor(applyChanges) {
   maskEditorState.originalImageData = null;
   maskEditorState.pointerDown = false;
   maskEditorState.lineAnchor = null;
+  updateMaskCursor();
 }
 
 function updateMaskToolLabel() {
@@ -2577,6 +2883,7 @@ function updateMaskToolLabel() {
 function toggleMaskTool() {
   maskEditorState.tool = maskEditorState.tool === "paint" ? "erase" : "paint";
   updateMaskToolLabel();
+  updateMaskCursor();
 }
 
 function updateMaskZoom() {
@@ -2593,11 +2900,13 @@ function updateMaskBrushSize() {
   if (maskBrushValue) {
     maskBrushValue.textContent = `${maskEditorState.brushSize.toFixed(0)}px`;
   }
+  updateMaskCursor();
 }
 
 function setMaskBrushShape(shape) {
   maskEditorState.brushShape = shape === "square" ? "square" : "round";
   updateMaskBrushShapeButtons();
+  updateMaskCursor();
 }
 
 function updateMaskBrushShapeButtons() {
@@ -2685,6 +2994,44 @@ function getMaskCanvasPixel(event) {
   const y = Math.floor((event.clientY - rect.top) * scaleY);
   if (Number.isNaN(x) || Number.isNaN(y)) return null;
   return { x, y };
+}
+
+function updateMaskCursor() {
+  if (!maskEditorCanvas || !maskCursorCtx || !maskCursorCanvas) return;
+  if (!maskEditorState.active) {
+    maskEditorCanvas.style.cursor = "default";
+    return;
+  }
+  const brushSize = Math.max(1, Math.round(maskEditorState.brushSize || 10));
+  const padding = 6;
+  const size = Math.min(Math.max(brushSize + padding * 2, 24), 256);
+  const dpr = window.devicePixelRatio || 1;
+  maskCursorCanvas.width = maskCursorCanvas.height = size * dpr;
+  maskCursorCtx.setTransform(1, 0, 0, 1, 0, 0);
+  maskCursorCtx.clearRect(0, 0, maskCursorCanvas.width, maskCursorCanvas.height);
+  maskCursorCtx.save();
+  maskCursorCtx.scale(dpr, dpr);
+  const center = size / 2;
+  const radius = brushSize / 2;
+  maskCursorCtx.strokeStyle = maskEditorState.tool === "erase" ? "#ff8a8a" : "#0ff";
+  maskCursorCtx.lineWidth = 1.5;
+  if (maskEditorState.brushShape === "square") {
+    maskCursorCtx.strokeRect(center - radius, center - radius, brushSize, brushSize);
+  } else {
+    maskCursorCtx.beginPath();
+    maskCursorCtx.arc(center, center, radius, 0, Math.PI * 2);
+    maskCursorCtx.stroke();
+  }
+  maskCursorCtx.beginPath();
+  maskCursorCtx.moveTo(center - 4, center);
+  maskCursorCtx.lineTo(center + 4, center);
+  maskCursorCtx.moveTo(center, center - 4);
+  maskCursorCtx.lineTo(center, center + 4);
+  maskCursorCtx.stroke();
+  maskCursorCtx.restore();
+  const hotspot = Math.round(center);
+  const cursorUrl = maskCursorCanvas.toDataURL("image/png");
+  maskEditorCanvas.style.cursor = `url(${cursorUrl}) ${hotspot} ${hotspot}, crosshair`;
 }
 
 function applyMaskStroke(target) {
@@ -3363,7 +3710,7 @@ function collapsePanelsForRunMode() {
     const id = panel.dataset.panelId || panel.dataset.panel;
     if (!id) return;
     runModePanelCollapseSnapshot.set(id, panel.classList.contains("collapsed"));
-    if (panel.dataset.panel === "pathfinding" || panel.dataset.panel === "scene") return;
+    if (panel.dataset.panel === "pathfinding") return;
     setPanelCollapsed(panel, true, false);
   });
 }
@@ -3902,8 +4249,12 @@ function getPointerIntersectionOnPlane(plane, options = {}) {
     const denom = dragPlaneHelper.normal.dot(raycaster.ray.direction);
     if (Math.abs(denom) > 1e-6) {
       const dist = dragPlaneHelper.distanceToPoint(raycaster.ray.origin);
-      const t = -dist / denom;
-      dragIntersection.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, t);
+      const t = Math.abs(dist / denom);
+      tmpRayDirection.copy(raycaster.ray.direction);
+      if (denom > 0) {
+        tmpRayDirection.negate();
+      }
+      dragIntersection.copy(raycaster.ray.origin).addScaledVector(tmpRayDirection, t);
       intersection = dragIntersection;
     }
   }
@@ -6145,7 +6496,7 @@ function updateRotationSliders() {
 
 function updatePlayerScaleControls() {
   if (!playerScaleSlider || !playerScaleValue) return;
-  const disable = !!activePlane || isRunMode;
+  const disable = isRunMode || isBasePlaneLocked();
   playerScaleSlider.disabled = disable;
   playerScaleSlider.value = playerZoomFactor;
   playerScaleValue.textContent = `${playerZoomFactor.toFixed(2)}×`;
@@ -7337,7 +7688,7 @@ if (rotationYSlider) {
 
 if (playerScaleSlider) {
   playerScaleSlider.addEventListener("input", event => {
-    if (activePlane || isRunMode) return;
+    if (isRunMode || isBasePlaneLocked()) return;
     const value = THREE.MathUtils.clamp(Number(event.target.value), 0.3, 1.5);
     playerZoomFactor = value;
     updatePlayerScaleControls();
@@ -7621,7 +7972,7 @@ function updatePointer(event) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 }
 
-function getPlaneIntersectionFromClientPoint(clientX, clientY, plane) {
+function getPlaneIntersectionFromClientPoint(clientX, clientY, plane, options = {}) {
   if (!plane || !plane.root) return null;
   const rect = renderer.domElement.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
@@ -7629,7 +7980,7 @@ function getPlaneIntersectionFromClientPoint(clientX, clientY, plane) {
   const prevY = pointer.y;
   pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  const localPoint = getPointerIntersectionOnPlane(plane);
+  const localPoint = getPointerIntersectionOnPlane(plane, options);
   pointer.x = prevX;
   pointer.y = prevY;
   if (!localPoint) return null;
@@ -8308,10 +8659,9 @@ window.addEventListener("pointerup", onScenePointerUp);
 window.addEventListener("pointercancel", onScenePointerUp);
 window.addEventListener("keydown", onGlobalKeyDown);
 window.addEventListener("resize", () => {
-  const viewWidth = window.innerWidth;
-  const viewHeight = window.innerHeight;
-  renderer.setSize(viewWidth, viewHeight);
-  syncViewportStageSize(viewWidth, viewHeight);
+  applyRendererScale();
+  const viewWidth = renderer.domElement.clientWidth || window.innerWidth;
+  const viewHeight = renderer.domElement.clientHeight || window.innerHeight;
   camera.aspect = viewWidth / viewHeight;
   camera.updateProjectionMatrix();
   updateBackgroundPlane();
