@@ -1,5 +1,21 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import {
+  getPolygonCenter2D,
+  getPlaneCenter2D,
+  getPolygonBottomAnchor2D,
+  planeVertexTo2D,
+  twoDToPlaneVertex,
+  getPlanePixelScale,
+  getBillboardPixelScaleAtWorldPoint,
+  getBillboardPixelScaleAtPlanePoint
+} from "./utils/math.js";
+import { projectWorldToScreen } from "./utils/dom.js";
+import { state as globalState } from "./core/state.js";
+import { makePlaneState as makePlaneStateHelper, destroyPlane as destroyPlaneHelper, clearAllPlanes as clearAllPlanesHelper } from "./core/planes.js";
+import { createObjectSprite, createDefaultObjectSpriteTexture, destroyObjectSpriteMesh } from "./core/objects.js";
+import { resetHistory, pushSnapshot, undo as undoHistoryState, redo as redoHistoryState, canUndo, canRedo, markSaved as markHistorySaved, isDirty as isHistoryDirty } from "./core/history.js";
+import { createPanelsController } from "./ui/panels.js";
 
 const app = document.getElementById("app");
 const viewportWrapper = document.getElementById("viewport-wrapper");
@@ -105,8 +121,28 @@ const DEFAULT_BACKGROUND_IMAGE = "assets/bg-exterieur.png";
 const DEFAULT_SAVE_ENDPOINT = PROTO_CONFIG.saveUrl || "/save-proto-scene";
 const DEFAULT_DELETE_ENDPOINT = PROTO_CONFIG.deleteSceneUrl || "/delete-proto-scene";
 const SPRITE_DEBUG_LOG = true;
-let sceneDirty = false;
-let lastSavedSnapshot = null;
+const historyState =
+  globalState.history || (globalState.history = { stack: [], index: -1, limit: 100, lastSaved: null });
+const panelsController = createPanelsController({ app, storageKey: PANEL_STORAGE_KEY });
+const {
+  panelsState,
+  getDraggablePanels,
+  getOrCreatePanelState,
+  setPanelPosition,
+  bringPanelToFront,
+  setPanelCollapsed,
+  togglePanelCollapse,
+  startPanelDrag,
+  onGlobalPanelPointerMove,
+  onGlobalPanelPointerUp,
+  attachPanelEvents,
+  clampAllPanelsToViewport,
+  collapsePanelsForRunMode,
+  restorePanelsAfterRunMode,
+  initToolPanels
+} = panelsController;
+let sceneDirty = !!globalState.sceneDirty;
+let lastSavedSnapshot = historyState.lastSaved || null;
 let sceneConfirmDialogActive = false;
 
 function syncViewportStageSize(width, height) {
@@ -211,29 +247,6 @@ function followPlayerInViewport(forceCenter = false) {
   clampViewportScroll(scrollX, scrollY);
 }
 
-function loadPanelsState() {
-  if (typeof window === "undefined" || !window.localStorage) {
-    return {};
-  }
-  try {
-    const raw = window.localStorage.getItem(PANEL_STORAGE_KEY);
-    if (!raw) return {};
-    const data = JSON.parse(raw);
-    return typeof data === "object" && data ? data : {};
-  } catch (err) {
-    console.warn("Impossible de charger l'état des panneaux", err);
-    return {};
-  }
-}
-
-function savePanelsState(state) {
-  if (typeof window === "undefined" || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(PANEL_STORAGE_KEY, JSON.stringify(state || {}));
-  } catch (err) {
-    console.warn("Impossible d'enregistrer l'état des panneaux", err);
-  }
-}
 let sceneId = PROTO_CONFIG.roomId || "exterieur";
 let fallbackSceneName = sceneId || "Prototype 3D";
 let sceneName = typeof PROTO_CONFIG.sceneName === "string" ? PROTO_CONFIG.sceneName : fallbackSceneName;
@@ -632,14 +645,14 @@ if (detourCanvas) {
   updateDetourCanvasSize();
 }
 
-const customPlanes = [];
-const sceneObjects = [];
+const customPlanes = globalState.customPlanes;
+const sceneObjects = globalState.sceneObjects;
 if (typeof window !== "undefined") {
   window.__listSceneObjects = () => sceneObjects;
 }
-let activePlane = null;
-let activeObject = null;
-let hoveredObject = null;
+let activePlane = globalState.activePlane || null;
+let activeObject = globalState.activeObject || null;
+let hoveredObject = globalState.hoveredObject || null;
 let suppressClickToggle = false;
 let planeIdCounter = 1;
 let objectIdCounter = 1;
@@ -655,7 +668,6 @@ const polygonHandleState = {
   startLocal: { x: 0, y: 0 },
   preservedAnchor: null
 };
-let panelZIndexCounter = 50;
 const ROTATION_SENSITIVITY = 0.2;
 const ROTATION_MIN = -90;
 const ROTATION_MAX = 90;
@@ -663,17 +675,15 @@ let rotationTool = null;
 let playerZoomFactor = playerScaleSlider ? Number(playerScaleSlider.value) : 0.6;
 let cameraFov = 40;
 let isRunMode = false;
-let runPlane = null;
+let runPlane = globalState.runPlane || null;
 let currentSlopeDeg = 0;
 let currentSlopeIsSteep = false;
 let isCameraLocked = true;
-let nextPlanePriority = 1;
+let nextPlanePriority = Number.isFinite(globalState.nextPlanePriority) ? globalState.nextPlanePriority : 1;
 let pendingAttachment = null;
 let saveStatusTimeout = null;
-const HISTORY_LIMIT = 100;
+const HISTORY_LIMIT = historyState.limit || 100;
 const HISTORY_SNAPSHOT_DELAY = 150;
-let historyStack = [];
-let historyIndex = -1;
 let historyDebounceHandle = null;
 let suppressHistory = false;
 let historyApplyInProgress = false;
@@ -727,6 +737,36 @@ const objectHandleState = {
 };
 const objectTextureLoader = new THREE.TextureLoader();
 const defaultObjectTexture = createDefaultObjectSpriteTexture();
+
+function assignActivePlane(plane) {
+  activePlane = plane || null;
+  globalState.activePlane = activePlane;
+}
+
+function assignActiveObject(object) {
+  activeObject = object || null;
+  globalState.activeObject = activeObject;
+}
+
+function assignHoveredObject(object) {
+  hoveredObject = object || null;
+  globalState.hoveredObject = hoveredObject;
+}
+
+function assignRunPlane(plane) {
+  runPlane = plane || null;
+  globalState.runPlane = runPlane;
+}
+
+function syncHistoryState() {
+  if (!globalState.history) return;
+  globalState.history.stack = historyState.stack;
+  globalState.history.index = historyState.index;
+  globalState.history.limit = HISTORY_LIMIT;
+  globalState.history.lastSaved = historyState.lastSaved || null;
+}
+
+syncHistoryState();
 let objectScaleHandle = null;
 const objectDragState = {
   active: false,
@@ -739,21 +779,6 @@ const objectDragState = {
   startWidth: 0,
   startHeight: 0
 };
-const panelDragState = {
-  active: false,
-  panel: null,
-  pointerId: null,
-  startX: 0,
-  startY: 0,
-  startLeft: 0,
-  startTop: 0,
-  captureTarget: null
-};
-let generatedPanelIdCounter = 1;
-function getDraggablePanels() {
-  return Array.from(document.querySelectorAll(".tool-panel, [data-panel-draggable]"));
-}
-let runModePanelCollapseSnapshot = null;
 const dragPlaneHelper = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const dragIntersection = new THREE.Vector3();
 const tmpProjectVector = new THREE.Vector3();
@@ -799,11 +824,6 @@ const tmpScreenDelta = { x: 0, y: 0 };
 const tmpScreenDeltaY = { x: 0, y: 0 };
 const tmpCameraRight = new THREE.Vector3();
 const tmpCameraUp = new THREE.Vector3();
-const tmpBillboardWorldBase = new THREE.Vector3();
-const tmpBillboardWorldOffset = new THREE.Vector3();
-const tmpScreenBillboardBase = { x: 0, y: 0 };
-const tmpScreenBillboardX = { x: 0, y: 0 };
-const tmpScreenBillboardY = { x: 0, y: 0 };
 const tmpCameraSpacePosition = new THREE.Vector3();
 const tmpPrevRunLocal = { x: 0, y: 0 };
 const tmpPrevRunWorld = new THREE.Vector3();
@@ -1187,8 +1207,6 @@ walkGrid.rotation.x = Math.PI / 2;
 walkGrid.position.set(0, 0.01, 0);
 walkPlane.add(walkGrid);
 
-const panelsState = loadPanelsState();
-
 const planesRoot = new THREE.Group();
 scene.add(planesRoot);
 const planesRootInvQuat = new THREE.Quaternion();
@@ -1231,24 +1249,6 @@ function updatePlayerOpacity() {
   playerMaterial.needsUpdate = true;
 }
 updatePlayerOpacity();
-
-function createDefaultObjectSpriteTexture() {
-  const size = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#151515";
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#46c9ff";
-  ctx.fillRect(8, 8, size - 16, size - 16);
-  ctx.strokeStyle = "#0ff";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, size - 20, size - 20);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
 
 function createDefaultPolygon(size = 60) {
   return [
@@ -1327,60 +1327,16 @@ function createSceneObject(options = {}) {
   return object;
 }
 
-function createObjectSprite(source, onReady) {
-  let texture;
-  if (source && source.length) {
-    texture = objectTextureLoader.load(source, () => {
-      texture.needsUpdate = true;
-      if (onReady) onReady(texture);
-    });
-    texture.colorSpace = THREE.SRGBColorSpace;
-  } else {
-    texture = defaultObjectTexture.clone();
-    texture.needsUpdate = true;
-    if (onReady) onReady(texture);
-  }
-  const material = new THREE.SpriteMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    sizeAttenuation: true,
-    toneMapped: false,
-    opacity: 1,
-    alphaTest: 0.001,
-    color: 0xffffff
-  });
-  const sprite = new THREE.Sprite(material);
-  sprite.frustumCulled = false;
-  sprite.center.set(0.5, 0);
-  sprite.renderOrder = 40;
-  sprite.scale.set(80, 80, 1);
-  return { texture, mesh: sprite };
-}
-
 function getObjectSpriteParent(object) {
   return objectsGroup;
-}
-
-function destroyObjectSpriteMesh(object) {
-  if (!object?.spriteMesh) return;
-  if (object.spriteMesh.material?.map) {
-    object.spriteMesh.material.map.dispose?.();
-  }
-  object.spriteMesh.material?.dispose?.();
-  object.spriteMesh.geometry?.dispose?.();
-  if (object.spriteMesh.parent) {
-    object.spriteMesh.parent.remove(object.spriteMesh);
-  }
-  object.spriteMesh = null;
-  object.spriteTexture = null;
 }
 
 function ensureObjectSpriteVisible(object) {
   if (!object || object.spriteHidden) return;
   if (!object.spriteMesh) {
-    const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
+    const spriteData = createObjectSprite(objectTextureLoader, object.sprite, texture => applySpriteAutoSize(object, texture), () =>
+      defaultObjectTexture.clone()
+    );
     object.spriteMesh = spriteData.mesh;
     object.spriteTexture = spriteData.texture;
     const parentGroup = getObjectSpriteParent(object);
@@ -1400,7 +1356,9 @@ function setObjectSpriteHidden(object, hidden) {
     return;
   }
   if (prevHidden && object.sprite && !object.spriteMesh) {
-    const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
+    const spriteData = createObjectSprite(objectTextureLoader, object.sprite, texture => applySpriteAutoSize(object, texture), () =>
+      defaultObjectTexture.clone()
+    );
     object.spriteMesh = spriteData.mesh;
     object.spriteTexture = spriteData.texture;
     const parentGroup = getObjectSpriteParent(object);
@@ -1485,17 +1443,6 @@ function applyObjectAnchorLocal(object, anchor) {
   }
   object.spriteOffset.x = anchor.x - center.x;
   object.spriteOffset.y = anchor.y - center.y;
-}
-
-function getPolygonCenter2D(points = []) {
-  if (!points.length) return { x: 0, y: 0 };
-  let sumX = 0;
-  let sumY = 0;
-  points.forEach(pt => {
-    sumX += pt.x;
-    sumY += -pt.z;
-  });
-  return { x: sumX / points.length, y: sumY / points.length };
 }
 
 function isPointNearObjectCollision(object, point, eps = POLYGON_EDGE_EPS) {
@@ -1628,6 +1575,7 @@ function setSceneDirty(value) {
   const next = !!value;
   if (sceneDirty === next) return;
   sceneDirty = next;
+  globalState.sceneDirty = sceneDirty;
   if (scenePanel) {
     scenePanel.classList.toggle("dirty", sceneDirty);
   }
@@ -1638,20 +1586,19 @@ function setSceneDirty(value) {
 }
 
 function refreshSceneDirtyFlag() {
-  const currentSnapshot = historyStack[historyIndex] || null;
-  if (!currentSnapshot) {
+  lastSavedSnapshot = historyState.lastSaved ?? lastSavedSnapshot;
+  if (!historyState?.stack?.length || historyState.index < 0) {
     setSceneDirty(false);
     return;
   }
-  if (!lastSavedSnapshot) {
-    setSceneDirty(true);
-    return;
-  }
-  setSceneDirty(currentSnapshot !== lastSavedSnapshot);
+  const dirty = isHistoryDirty(historyState);
+  setSceneDirty(dirty);
 }
 
 function markSceneSaved(snapshot) {
-  lastSavedSnapshot = snapshot || serializeSceneState();
+  const saved = snapshot || serializeSceneState();
+  markHistorySaved(historyState, saved);
+  lastSavedSnapshot = saved;
   setSceneDirty(false);
 }
 
@@ -1772,19 +1719,17 @@ function confirmSceneNavigation(message) {
 
 function updateHistoryButtons() {
   if (undoButton) {
-    undoButton.disabled = historyIndex <= 0;
+    undoButton.disabled = !canUndo(historyState);
   }
   if (redoButton) {
-    redoButton.disabled = historyIndex < 0 || historyIndex >= historyStack.length - 1;
+    redoButton.disabled = !canRedo(historyState);
   }
 }
 
 function resetHistoryWithCurrentState(options = {}) {
-  historyStack = [];
-  historyIndex = -1;
   const snapshot = serializeSceneState();
-  historyStack.push(snapshot);
-  historyIndex = 0;
+  resetHistory(historyState, snapshot, { markSaved: !!options.markSaved });
+  syncHistoryState();
   updateHistoryButtons();
   if (options.markSaved) {
     markSceneSaved(snapshot);
@@ -1801,16 +1746,9 @@ function resetHistoryWithCurrentState(options = {}) {
 function pushHistorySnapshot() {
   if (suppressHistory || historyApplyInProgress) return;
   const snapshot = serializeSceneState();
-  if (historyStack[historyIndex] === snapshot) return;
-  if (historyIndex < historyStack.length - 1) {
-    historyStack = historyStack.slice(0, historyIndex + 1);
-  }
-  historyStack.push(snapshot);
-  if (historyStack.length > HISTORY_LIMIT) {
-    historyStack.shift();
-    historyIndex = Math.max(0, historyIndex - 1);
-  }
-  historyIndex = historyStack.length - 1;
+  pushSnapshot(historyState, snapshot);
+  lastSavedSnapshot = historyState.lastSaved ?? lastSavedSnapshot;
+  syncHistoryState();
   updateHistoryButtons();
   refreshSceneDirtyFlag();
 }
@@ -1873,20 +1811,22 @@ function undoHistory() {
     cancelInteractionCapture();
     return;
   }
-  if (historyIndex <= 0 || historyStack.length <= 1) return;
-  historyIndex -= 1;
-  const snapshot = historyStack[historyIndex];
+  const snapshot = undoHistoryState(historyState);
+  if (!snapshot) return;
   applySceneSnapshot(snapshot, { fromHistory: true });
+  syncHistoryState();
   updateHistoryButtons();
+  refreshSceneDirtyFlag();
 }
 
 function redoHistory() {
   if (interactionSnapshot) return;
-  if (historyIndex >= historyStack.length - 1) return;
-  historyIndex += 1;
-  const snapshot = historyStack[historyIndex];
+  const snapshot = redoHistoryState(historyState);
+  if (!snapshot) return;
   applySceneSnapshot(snapshot, { fromHistory: true });
+  syncHistoryState();
   updateHistoryButtons();
+  refreshSceneDirtyFlag();
 }
 
 function handleHistoryShortcuts(event) {
@@ -1947,34 +1887,6 @@ function cancelCurrentAction() {
     return true;
   }
   return false;
-}
-
-function getPolygonBottomAnchor2D(polygon = []) {
-  if (!Array.isArray(polygon) || !polygon.length) return null;
-  let minY = Infinity;
-  const samples = [];
-  polygon.forEach(pt => {
-    if (!pt) return;
-    const x = Number.isFinite(pt.x) ? pt.x : 0;
-    const y = Number.isFinite(pt.z) ? -pt.z : 0;
-    samples.push({ x, y });
-    if (y < minY) minY = y;
-  });
-  if (!samples.length) return null;
-  const tolerance = 2;
-  const basePoints = samples.filter(sample => Math.abs(sample.y - minY) <= tolerance);
-  if (basePoints.length) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    basePoints.forEach(sample => {
-      if (sample.x < minX) minX = sample.x;
-      if (sample.x > maxX) maxX = sample.x;
-    });
-    const centerX = Number.isFinite(minX) && Number.isFinite(maxX) ? (minX + maxX) / 2 : basePoints[0].x;
-    return { x: centerX, y: minY };
-  }
-  const lowest = samples.reduce((best, sample) => (sample.y < best.y ? sample : best), samples[0]);
-  return { x: lowest.x, y: lowest.y };
 }
 
 function clearFixedScreenSize(object) {
@@ -2103,7 +2015,9 @@ function updateSceneObjectSprite(object) {
     return;
   }
   const previous = object.spriteMesh;
-  const spriteData = createObjectSprite(object.sprite, texture => applySpriteAutoSize(object, texture));
+  const spriteData = createObjectSprite(objectTextureLoader, object.sprite, texture => applySpriteAutoSize(object, texture), () =>
+    defaultObjectTexture.clone()
+  );
   object.spriteMesh = spriteData.mesh;
   object.spriteTexture = spriteData.texture;
   const parentGroup = getObjectSpriteParent(object);
@@ -2141,8 +2055,8 @@ function clearAllObjects() {
   });
   sceneObjects.length = 0;
   invalidateRunNavigationGrid();
-  activeObject = null;
-  hoveredObject = null;
+  assignActiveObject(null);
+  assignHoveredObject(null);
   objectsGroup.children.slice().forEach(child => {
     if (child.material?.map) child.material.map.dispose?.();
     child.material?.dispose?.();
@@ -2163,7 +2077,7 @@ function setActiveObject(object) {
   if (activeObject !== object) {
     clearSegmentHover();
   }
-  activeObject = object || null;
+  assignActiveObject(object);
   refreshObjectsList();
   updateObjectForm();
   updateObjectCollisionVisibility();
@@ -2545,7 +2459,7 @@ async function finalizeDetourPolygon() {
   let inferredWidth = null;
   let inferredHeight = null;
   if ((inferredWidth == null || inferredHeight == null) && screenWidthPx != null && screenHeightPx != null) {
-    const billboardScale = getBillboardPixelScaleAtPlanePoint(plane, polygonCenterRaw);
+  const billboardScale = getBillboardPixelScaleAtPlanePoint(camera, renderer, plane, polygonCenterRaw);
     if (billboardScale) {
       if (inferredWidth == null) inferredWidth = screenWidthPx / billboardScale.x;
       if (inferredHeight == null) inferredHeight = screenHeightPx / billboardScale.y;
@@ -2607,7 +2521,7 @@ async function finalizeDetourPolygon() {
     width: capture.bounds.width,
     height: capture.bounds.height
   };
-  const pixelScale = getBillboardPixelScaleAtPlanePoint(plane, polygonCenterRaw);
+  const pixelScale = getBillboardPixelScaleAtPlanePoint(camera, renderer, plane, polygonCenterRaw);
   const pr = renderer?.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio || 1;
   const scaleDivisorX = pixelScale?.x || null;
   const scaleDivisorY = pixelScale?.y || null;
@@ -3160,71 +3074,6 @@ function updateObjectCollisionVisibility() {
   });
 }
 
-function projectWorldToScreen(worldPoint, widthPx, heightPx, target) {
-  tmpProjectVector.copy(worldPoint).project(camera);
-  target.x = (tmpProjectVector.x * 0.5 + 0.5) * widthPx;
-  target.y = (-tmpProjectVector.y * 0.5 + 0.5) * heightPx;
-  return target;
-}
-
-function projectPlaneLocalToScreen(plane, localVec, widthPx, heightPx, target) {
-  plane.root.localToWorld(tmpWorldPosition.copy(localVec));
-  return projectWorldToScreen(tmpWorldPosition, widthPx, heightPx, target);
-}
-
-function getPlanePixelScale(plane, center2D) {
-  if (!plane?.root || !renderer?.domElement) return null;
-  const widthPx = renderer.domElement.clientWidth || window.innerWidth;
-  const heightPx = renderer.domElement.clientHeight || window.innerHeight;
-  if (!widthPx || !heightPx) return null;
-  plane.root.updateWorldMatrix(true, false);
-  tmpPlaneScaleBase.set(center2D.x, center2D.y, 0);
-  tmpPlaneScaleX.set(center2D.x + 1, center2D.y, 0);
-  tmpPlaneScaleY.set(center2D.x, center2D.y + 1, 0);
-  const base = projectPlaneLocalToScreen(plane, tmpPlaneScaleBase, widthPx, heightPx, tmpScreenBase);
-  const xPoint = projectPlaneLocalToScreen(plane, tmpPlaneScaleX, widthPx, heightPx, tmpScreenDelta);
-  const yPoint = projectPlaneLocalToScreen(plane, tmpPlaneScaleY, widthPx, heightPx, tmpScreenDeltaY);
-  const scaleX = Math.hypot(xPoint.x - base.x, xPoint.y - base.y);
-  const scaleY = Math.hypot(yPoint.x - base.x, yPoint.y - base.y);
-  return {
-    x: Math.max(scaleX, 1e-3),
-    y: Math.max(scaleY, 1e-3)
-  };
-}
-
-function getBillboardPixelScaleAtWorldPoint(worldPoint) {
-  if (!renderer?.domElement || !camera || !worldPoint) return null;
-  const widthPx = renderer.domElement.clientWidth || window.innerWidth;
-  const heightPx = renderer.domElement.clientHeight || window.innerHeight;
-  if (!widthPx || !heightPx) return null;
-  camera.updateMatrixWorld();
-  tmpCameraRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
-  tmpCameraUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
-  tmpBillboardWorldBase.copy(worldPoint);
-  projectWorldToScreen(tmpBillboardWorldBase, widthPx, heightPx, tmpScreenBillboardBase);
-  tmpBillboardWorldOffset.copy(tmpBillboardWorldBase).add(tmpCameraRight);
-  const xPoint = projectWorldToScreen(tmpBillboardWorldOffset, widthPx, heightPx, tmpScreenBillboardX);
-  tmpBillboardWorldOffset.copy(tmpBillboardWorldBase).add(tmpCameraUp);
-  const yPoint = projectWorldToScreen(tmpBillboardWorldOffset, widthPx, heightPx, tmpScreenBillboardY);
-  const scaleX = Math.hypot(xPoint.x - tmpScreenBillboardBase.x, xPoint.y - tmpScreenBillboardBase.y);
-  const scaleY = Math.hypot(yPoint.x - tmpScreenBillboardBase.x, yPoint.y - tmpScreenBillboardBase.y);
-  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return null;
-  return {
-    x: Math.max(scaleX, 1e-3),
-    y: Math.max(scaleY, 1e-3)
-  };
-}
-
-function getBillboardPixelScaleAtPlanePoint(plane, point2D) {
-  if (!plane?.root) return null;
-  plane.root.updateWorldMatrix(true, false);
-  const localX = Number.isFinite(point2D?.x) ? point2D.x : 0;
-  const localY = Number.isFinite(point2D?.y) ? point2D.y : 0;
-  tmpLocalPosition.set(localX, localY, 0);
-  plane.root.localToWorld(tmpWorldPosition.copy(tmpLocalPosition));
-  return getBillboardPixelScaleAtWorldPoint(tmpWorldPosition);
-}
-
 function updateObjectHandlePositions() {
   if (!objectHandleLayer) return;
   const width = objectHandleLayer.clientWidth || window.innerWidth;
@@ -3324,7 +3173,7 @@ function pickSceneObjectUnderPointer() {
 function setHoveredObject(object) {
   const target = object || null;
   if (hoveredObject === target) return;
-  hoveredObject = target;
+  assignHoveredObject(target);
   updateCanvasCursor();
 }
 
@@ -3486,221 +3335,6 @@ function handleDetourObjectClick() {
   setObjectMode("detour");
 }
 
-function getOrCreatePanelState(id) {
-  if (!id) return null;
-  if (!panelsState[id]) panelsState[id] = {};
-  return panelsState[id];
-}
-
-function clampPanelPosition(panel, left, top) {
-  const parentRect = app?.getBoundingClientRect();
-  const boundsWidth = parentRect ? parentRect.width : window.innerWidth;
-  const boundsHeight = parentRect ? parentRect.height : window.innerHeight;
-  const rect = panel.getBoundingClientRect();
-  const width = rect.width || panel.offsetWidth || 0;
-  const height = rect.height || panel.offsetHeight || 0;
-  const maxLeft = Math.max(0, boundsWidth - width);
-  const maxTop = Math.max(0, boundsHeight - height);
-  return {
-    left: THREE.MathUtils.clamp(left, 0, maxLeft || 0),
-    top: THREE.MathUtils.clamp(top, 0, maxTop || 0)
-  };
-}
-
-function setPanelPosition(panel, left, top, persist = true) {
-  if (!panel) return;
-  const state = getOrCreatePanelState(panel.dataset.panelId);
-  const target = clampPanelPosition(panel, left, top);
-  panel.style.left = `${target.left}px`;
-  panel.style.top = `${target.top}px`;
-  if (state) {
-    state.left = target.left;
-    state.top = target.top;
-    if (persist) savePanelsState(panelsState);
-  }
-}
-
-function bringPanelToFront(panel, persist = true) {
-  if (!panel) return;
-  panelZIndexCounter += 1;
-  panel.style.zIndex = panelZIndexCounter;
-  const state = getOrCreatePanelState(panel.dataset.panelId);
-  if (state) {
-    state.z = panelZIndexCounter;
-    if (persist) savePanelsState(panelsState);
-  }
-}
-
-function setPanelCollapsed(panel, collapsed, persist = true) {
-  if (!panel) return;
-  panel.classList.toggle("collapsed", !!collapsed);
-  const state = getOrCreatePanelState(panel.dataset.panelId);
-  if (state && persist) {
-    state.collapsed = !!collapsed;
-    savePanelsState(panelsState);
-  }
-}
-
-function togglePanelCollapse(panel) {
-  if (!panel) return;
-  const willCollapse = !panel.classList.contains("collapsed");
-  setPanelCollapsed(panel, willCollapse, true);
-}
-
-function startPanelDrag(event, panel) {
-  if (!panel || panelDragState.active) return;
-  panelDragState.active = true;
-  panelDragState.panel = panel;
-  panelDragState.pointerId = event.pointerId ?? null;
-  panelDragState.startX = event.clientX ?? 0;
-  panelDragState.startY = event.clientY ?? 0;
-  const state = getOrCreatePanelState(panel.dataset.panelId) || {};
-  const currentLeft = Number.isFinite(state?.left) ? state.left : parseFloat(panel.style.left) || 0;
-  const currentTop = Number.isFinite(state?.top) ? state.top : parseFloat(panel.style.top) || 0;
-  panelDragState.startLeft = currentLeft;
-  panelDragState.startTop = currentTop;
-  panelDragState.captureTarget = event.currentTarget || panel;
-  if (panelDragState.captureTarget?.setPointerCapture && event.pointerId != null) {
-    try {
-      panelDragState.captureTarget.setPointerCapture(event.pointerId);
-    } catch (err) {
-      console.warn("Impossible de capturer le pointeur du panneau", err);
-    }
-  }
-  panel.classList.add("dragging");
-  bringPanelToFront(panel, true);
-  event.preventDefault();
-  event.stopPropagation();
-}
-
-function updatePanelDrag(event) {
-  if (!panelDragState.active || !panelDragState.panel) return;
-  const dx = (event.clientX ?? panelDragState.startX) - panelDragState.startX;
-  const dy = (event.clientY ?? panelDragState.startY) - panelDragState.startY;
-  const nextLeft = panelDragState.startLeft + dx;
-  const nextTop = panelDragState.startTop + dy;
-  setPanelPosition(panelDragState.panel, nextLeft, nextTop);
-}
-
-function endPanelDrag() {
-  if (!panelDragState.active) return;
-  if (panelDragState.captureTarget && panelDragState.pointerId != null) {
-    try {
-      panelDragState.captureTarget.releasePointerCapture(panelDragState.pointerId);
-    } catch (err) {
-      /* noop */
-    }
-  }
-  if (panelDragState.panel) {
-    panelDragState.panel.classList.remove("dragging");
-  }
-  panelDragState.active = false;
-  panelDragState.panel = null;
-  panelDragState.captureTarget = null;
-  panelDragState.pointerId = null;
-}
-
-function onGlobalPanelPointerMove(event) {
-  if (!panelDragState.active) return;
-  updatePanelDrag(event);
-}
-
-function onGlobalPanelPointerUp(event) {
-  if (!panelDragState.active) return;
-  updatePanelDrag(event);
-  endPanelDrag();
-}
-
-function attachPanelEvents(panel) {
-  if (!panel || panel.dataset.panelEventsBound === "1") return;
-  const header = panel.querySelector("[data-panel-drag-handle]");
-  const collapseBtn = panel.querySelector(".panel-btn.panel-collapse");
-  if (header) {
-    header.addEventListener("pointerdown", event => {
-      if (event.button && event.button !== 0) return;
-      if (event.target?.closest?.(".panel-btn")) return;
-      startPanelDrag(event, panel);
-    });
-  }
-  if (collapseBtn) {
-    collapseBtn.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      togglePanelCollapse(panel);
-    });
-  }
-  panel.addEventListener("pointerdown", () => bringPanelToFront(panel));
-  panel.dataset.panelEventsBound = "1";
-}
-
-function clampAllPanelsToViewport() {
-  const panels = getDraggablePanels();
-  let updated = false;
-  panels.forEach(panel => {
-    const id = panel.dataset.panelId;
-    const state = getOrCreatePanelState(id);
-    if (!state) return;
-    setPanelPosition(panel, state.left ?? 0, state.top ?? 0, false);
-    updated = true;
-  });
-  if (updated) savePanelsState(panelsState);
-}
-
-function collapsePanelsForRunMode() {
-  const panels = getDraggablePanels();
-  runModePanelCollapseSnapshot = new Map();
-  panels.forEach(panel => {
-    const id = panel.dataset.panelId || panel.dataset.panel;
-    if (!id) return;
-    runModePanelCollapseSnapshot.set(id, panel.classList.contains("collapsed"));
-    if (panel.dataset.panel === "pathfinding") return;
-    setPanelCollapsed(panel, true, false);
-  });
-}
-
-function restorePanelsAfterRunMode() {
-  if (!runModePanelCollapseSnapshot) return;
-  const panels = getDraggablePanels();
-  panels.forEach(panel => {
-    const id = panel.dataset.panelId || panel.dataset.panel;
-    if (!id) return;
-    const prev = runModePanelCollapseSnapshot.has(id)
-      ? runModePanelCollapseSnapshot.get(id)
-      : panel.classList.contains("collapsed");
-    setPanelCollapsed(panel, prev, false);
-  });
-  runModePanelCollapseSnapshot = null;
-}
-
-function initToolPanels() {
-  if (!app) return;
-  const parentRect = app.getBoundingClientRect();
-  window.addEventListener("pointermove", onGlobalPanelPointerMove);
-  window.addEventListener("pointerup", onGlobalPanelPointerUp);
-  window.addEventListener("pointercancel", onGlobalPanelPointerUp);
-  getDraggablePanels().forEach(panel => {
-    const explicitId = panel.dataset.panelId || panel.dataset.panel;
-    const id = explicitId || `panel-${generatedPanelIdCounter++}`;
-    panel.dataset.panelId = id;
-    panel.style.position = "absolute";
-    panel.style.right = "auto";
-    panel.style.bottom = "auto";
-    const state = getOrCreatePanelState(id);
-    if (!Number.isFinite(state.left) || !Number.isFinite(state.top)) {
-      const rect = panel.getBoundingClientRect();
-      state.left = rect.left - parentRect.left;
-      state.top = rect.top - parentRect.top;
-      state.z = state.z ?? panelZIndexCounter++;
-      savePanelsState(panelsState);
-    }
-    setPanelPosition(panel, state.left ?? 0, state.top ?? 0, false);
-    panel.style.zIndex = Number.isFinite(state.z) ? state.z : panelZIndexCounter++;
-    if (state.collapsed) panel.classList.add("collapsed");
-    else panel.classList.remove("collapsed");
-    attachPanelEvents(panel);
-  });
-  savePanelsState(panelsState);
-}
 
 function getPlanePriorityValue(plane) {
   return Number.isFinite(plane?.priority) ? plane.priority : 0;
@@ -3834,6 +3468,7 @@ function setCameraLock(locked) {
 function bumpNextPlanePriority(value) {
   if (!Number.isFinite(value)) return;
   nextPlanePriority = Math.max(nextPlanePriority, value + 1);
+  globalState.nextPlanePriority = nextPlanePriority;
 }
 
 function setHighlightedPlane(plane) {
@@ -3909,87 +3544,31 @@ function isSteepLimitedPlane(plane) {
 }
 
 function makePlaneState(options = {}) {
-  let assignedId;
-  if (Number.isFinite(options.id)) {
-    assignedId = options.id;
-    planeIdCounter = Math.max(planeIdCounter, assignedId + 1);
-  } else {
-    assignedId = planeIdCounter++;
-  }
-  const plane = {
-    id: assignedId,
-    name: typeof options.name === "string" && options.name.length ? options.name : `Plan ${assignedId}`,
-    height: Number.isFinite(options.height) ? options.height : 0,
-    polygon: Array.isArray(options.polygon) && options.polygon.length >= 3
-      ? options.polygon.map(pt => ({
-          x: Number.isFinite(pt?.x) ? pt.x : 0,
-          z: Number.isFinite(pt?.z) ? pt.z : 0
-        }))
-      : createDefaultPolygon(),
-    color: new THREE.Color().setHSL(Math.random() * 0.8, 0.55, 0.45),
-    mesh: null,
-    outline: null,
-    handles: [],
-    root: null,
-    heightGuide: null,
-    rotationX: Number.isFinite(options.rotationX) ? options.rotationX : 0,
-    rotationY: Number.isFinite(options.rotationY) ? options.rotationY : 0,
-    rotationPivot: {
-      x: Number.isFinite(options.rotationPivot?.x) ? options.rotationPivot.x : 0,
-      y: Number.isFinite(options.rotationPivot?.y) ? options.rotationPivot.y : 0
-    },
-    priority: Number.isFinite(options.priority) ? options.priority : 0,
-    limitLateral: typeof options.limitLateral === "boolean" ? options.limitLateral : true,
-    runSpeed: Number.isFinite(options.runSpeed) ? options.runSpeed : RUN_SPEED,
-    isPending: !!options.isPending,
-    segmentHighlight: null
-  };
+  const { plane, nextId } = makePlaneStateHelper(options, {
+    createDefaultPolygon,
+    runSpeed: RUN_SPEED,
+    nextId: planeIdCounter
+  });
+  planeIdCounter = nextId;
   return plane;
 }
 
 function destroyPlane(plane) {
-  if (!plane) return;
-  if (plane.handles?.length) {
-    plane.handles.forEach(handle => destroyPlaneHandleElement(handle));
-    plane.handles.length = 0;
-  }
-  if (plane.heightGuide) {
-    scene.remove(plane.heightGuide);
-    plane.heightGuide.geometry?.dispose();
-    plane.heightGuide = null;
-  }
-  if (plane.mesh) {
-    plane.mesh.geometry?.dispose();
-    plane.meshMaterial?.dispose();
-    plane.root?.remove(plane.mesh);
-    plane.mesh = null;
-    plane.meshMaterial = null;
-  }
-  if (plane.outline) {
-    plane.outline.geometry?.dispose();
-    plane.outlineMaterial?.dispose();
-    plane.root?.remove(plane.outline);
-    plane.outline = null;
-    plane.outlineMaterial = null;
-  }
-  if (plane.segmentHighlight) {
-    plane.segmentHighlight.geometry?.dispose();
-    plane.segmentHighlight.material?.dispose();
-    plane.root?.remove(plane.segmentHighlight);
-    plane.segmentHighlight = null;
-  }
-  if (plane.root) {
-    planesRoot.remove(plane.root);
-    plane.root.clear();
-    plane.root = null;
-  }
-  invalidateRunNavigationGrid();
+  destroyPlaneHelper(plane, {
+    destroyPlaneHandleElement,
+    planesRoot,
+    scene,
+    invalidateRunNavigationGrid
+  });
 }
 
 function clearAllPlanes() {
-  customPlanes.forEach(destroyPlane);
-  customPlanes.length = 0;
-  invalidateRunNavigationGrid();
+  clearAllPlanesHelper(customPlanes, {
+    destroyPlaneHandleElement,
+    planesRoot,
+    scene,
+    invalidateRunNavigationGrid
+  });
 }
 
 function createPlayerSpriteTexture() {
@@ -4336,26 +3915,6 @@ function closestPointOnPolygonEdges(plane, point) {
     }
   }
   return bestPoint;
-}
-
-function planeVertexTo2D(vertex) {
-  return { x: vertex.x, y: -vertex.z };
-}
-
-function twoDToPlaneVertex(pt) {
-  return { x: pt.x, z: -pt.y };
-}
-
-function getPlaneCenter2D(plane) {
-  if (!plane?.polygon?.length) return { x: 0, y: 0 };
-  let sumX = 0;
-  let sumY = 0;
-  plane.polygon.forEach(pt => {
-    sumX += pt.x;
-    sumY += -pt.z;
-  });
-  const count = plane.polygon.length || 1;
-  return { x: sumX / count, y: sumY / count };
 }
 
 function getPlaneLocalPointFromWorld(plane, worldPoint, target = tmpRunCheckPoint) {
@@ -5828,7 +5387,7 @@ function setRunClickPathFromNavPoints(points, meta = null) {
   runClickTarget = nodes[nodes.length - 1] || null;
   autoRunStuckFrames = 0;
   if (!runPlane && nodes[0]?.plane) {
-    runPlane = nodes[0].plane;
+    assignRunPlane(nodes[0].plane);
     if (Number.isFinite(nodes[0].localX)) runLocalPosition.x = nodes[0].localX;
     if (Number.isFinite(nodes[0].localY)) runLocalPosition.y = nodes[0].localY;
     if (nodes[0].world) {
@@ -6553,7 +6112,7 @@ function setRunMode(active) {
     collapsePanelsForRunMode();
   } else {
     cancelRunClickPath(true);
-    runPlane = null;
+    assignRunPlane(null);
     updateHandleOverlayPositions();
     currentSlopeDeg = 0;
     currentSlopeIsSteep = false;
@@ -6580,14 +6139,14 @@ function initializeRunPosition() {
   const startWorld = tmpWorldCheck.copy(currentPoint || new THREE.Vector3());
   const target = findPlaneAtWorldPoint(startWorld, activePlane);
   if (target) {
-    runPlane = target.plane;
+    assignRunPlane(target.plane);
     runLocalPosition.set(target.local.x || 0, target.local.y || 0);
     clampPointToPolygon(runPlane, runLocalPosition);
     tmpWorldPosition.set(runLocalPosition.x, runLocalPosition.y, 0);
     runPlane.root.localToWorld(runWorldPosition.copy(tmpWorldPosition));
     currentPointPlane = runPlane;
   } else {
-    runPlane = null;
+    assignRunPlane(null);
     runWorldPosition.copy(startWorld);
     walkPlane.worldToLocal(baseRunLocal.copy(runWorldPosition));
     baseRunLocal.y = 0;
@@ -6679,7 +6238,7 @@ function updateRunMovement(deltaMultiplier) {
         if (altBlocked) continue;
         const local = getPlaneLocalPointFromWorld(plane, runWorldPosition, tmpOverlapLocal);
         if (!local) continue;
-        runPlane = plane;
+        assignRunPlane(plane);
         runLocalPosition.set(local.x || 0, local.y || 0);
         currentPointPlane = plane;
         axes = altAxes;
@@ -6703,13 +6262,13 @@ function updateRunMovement(deltaMultiplier) {
     runPlane.root.localToWorld(tmpWorldPosition);
     const hit = findPlaneAtWorldPoint(tmpWorldPosition, runPlane);
     if (hit) {
-      runPlane = hit.plane;
+      assignRunPlane(hit.plane);
       runLocalPosition.set(hit.local.x, hit.local.y);
     } else {
       if (wasOutside) {
         const fallback = findPlaneAtWorldPoint(tmpWorldPosition);
         if (fallback) {
-          runPlane = fallback.plane;
+          assignRunPlane(fallback.plane);
           runLocalPosition.set(fallback.local.x, fallback.local.y);
         } else {
           runLocalPosition.x = nextLocalX;
@@ -6735,7 +6294,7 @@ function updateRunMovement(deltaMultiplier) {
     walkPlane.localToWorld(runWorldPosition);
     const hit = findPlaneAtWorldPoint(runWorldPosition);
     if (hit) {
-      runPlane = hit.plane;
+      assignRunPlane(hit.plane);
       runLocalPosition.set(hit.local.x, hit.local.y);
       clampPointToPolygon(runPlane, runLocalPosition);
       tmpWorldPosition.set(runLocalPosition.x, runLocalPosition.y, 0);
@@ -6745,7 +6304,7 @@ function updateRunMovement(deltaMultiplier) {
       currentSlopeDeg = axes ? axes.slopeDeg : 0;
       currentSlopeIsSteep = axes ? axes.steep : false;
     } else {
-      runPlane = null;
+      assignRunPlane(null);
       currentPointPlane = null;
       currentSlopeDeg = 0;
       currentSlopeIsSteep = false;
@@ -6754,7 +6313,7 @@ function updateRunMovement(deltaMultiplier) {
   if (runPlane) {
     const blockingObject = findBlockingObjectOnPlane(runPlane, runLocalPosition);
     if (blockingObject) {
-      runPlane = prevPlane || null;
+      assignRunPlane(prevPlane || null);
       runLocalPosition.x = tmpPrevRunLocal.x;
       runLocalPosition.y = tmpPrevRunLocal.y;
       runWorldPosition.copy(tmpPrevRunWorld);
@@ -6934,7 +6493,7 @@ function setActivePlane(plane) {
   if (activePlane !== plane) {
     clearSegmentHover();
   }
-  activePlane = plane;
+  assignActivePlane(plane);
   customPlanes.forEach(p => updatePlaneVisuals(p));
   if (planeHeightInput) {
     planeHeightInput.value = plane ? plane.height : "";
@@ -6993,6 +6552,7 @@ function deleteActivePlane() {
 
 function addCustomPlane(initialHeight = 0) {
   const assignedPriority = nextPlanePriority++;
+  globalState.nextPlanePriority = nextPlanePriority;
   const plane = makePlaneState({
     height: initialHeight,
     priority: assignedPriority
@@ -7034,7 +6594,7 @@ function applyScenePayload(payload, options = {}) {
   clearAllObjects();
   clearAllPlanes();
   pendingAttachment = null;
-  activePlane = null;
+  assignActivePlane(null);
   planeIdCounter = 1;
   if (payload?.scene) {
     if (Object.prototype.hasOwnProperty.call(payload.scene, "name")) {
@@ -7135,6 +6695,7 @@ function applyScenePayload(payload, options = {}) {
     setCameraLock(true);
   }
   nextPlanePriority = Number.isFinite(payload?.nextPlanePriority) ? payload.nextPlanePriority : 1;
+  globalState.nextPlanePriority = nextPlanePriority;
   const planesData = Array.isArray(payload?.planes) ? payload.planes : [];
   let maxId = 0;
   planesData.forEach(data => {
