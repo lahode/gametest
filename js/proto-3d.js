@@ -105,7 +105,6 @@ const DEFAULT_BACKGROUND_IMAGE = "assets/bg-exterieur.png";
 const DEFAULT_SAVE_ENDPOINT = PROTO_CONFIG.saveUrl || "/save-proto-scene";
 const DEFAULT_DELETE_ENDPOINT = PROTO_CONFIG.deleteSceneUrl || "/delete-proto-scene";
 const SPRITE_DEBUG_LOG = true;
-const FORCE_FIXED_SPRITE_SIZE = true;
 let sceneDirty = false;
 let lastSavedSnapshot = null;
 let sceneConfirmDialogActive = false;
@@ -1422,38 +1421,6 @@ function applySpriteAutoSize(object, texture) {
   ensureObjectAutoSize(object);
   const image = texture.image;
   if (!image || !image.width || !image.height) return;
-  // Si la taille fixe est déjà définie et l'auto-size désactivé, ne pas écraser les valeurs existantes
-  if (
-    FORCE_FIXED_SPRITE_SIZE &&
-    object.fixedScreenSizePx &&
-    object.autoSize.width === false &&
-    object.autoSize.height === false
-  ) {
-    return;
-  }
-  if (FORCE_FIXED_SPRITE_SIZE) {
-    if (!object.fixedScreenSizePx) {
-      const pr = renderer?.getPixelRatio ? renderer.getPixelRatio() : window.devicePixelRatio || 1;
-      object.fixedScreenSizePx = { width: image.width / pr, height: image.height / pr };
-    }
-    object.autoSize.width = false;
-    object.autoSize.height = false;
-    const plane = getObjectPlane(object);
-    const center2D = getObjectPolygonCenter2D(object);
-    const pixelScale = plane ? getBillboardPixelScaleAtPlanePoint(plane, center2D) : null;
-    const worldW =
-      object.fixedScreenSizePx && pixelScale?.x ? object.fixedScreenSizePx.width / pixelScale.x : image.width;
-    const worldH =
-      object.fixedScreenSizePx && pixelScale?.y ? object.fixedScreenSizePx.height / pixelScale.y : image.height;
-    if (Number.isFinite(worldW) && worldW > 0) object.width = worldW;
-    if (Number.isFinite(worldH) && worldH > 0) object.height = worldH;
-    if (object === activeObject) {
-      if (objectWidthInput) objectWidthInput.value = Math.round(object.width || worldW || 0);
-      if (objectHeightInput) objectHeightInput.value = Math.round(object.height || worldH || 0);
-    }
-    updateSceneObjectTransform(object);
-    return;
-  }
   let changed = false;
   const plane = getObjectPlane(object);
   const center2D = getObjectPolygonCenter2D(object);
@@ -2089,65 +2056,43 @@ function updateSpriteHighlight(targetObject) {
 
 function updateSceneObjectTransform(object) {
   if (!object) return;
-  const desiredParent = getObjectSpriteParent(object);
-  if (object.spriteMesh && object.spriteMesh.parent !== desiredParent) {
-    object.spriteMesh.parent?.remove(object.spriteMesh);
-    desiredParent?.add(object.spriteMesh);
-  }
   const plane = getObjectPlane(object);
-  if (plane?.root && object.spriteMesh && !object.spriteHidden) {
-    const isScreenFixed = !!object.fixedScreenSizePx;
-    if (object.spriteMesh.material) {
-      const desiredAttenuation = !isScreenFixed;
-      if (object.spriteMesh.material.sizeAttenuation !== desiredAttenuation) {
-        object.spriteMesh.material.sizeAttenuation = desiredAttenuation;
-        object.spriteMesh.material.needsUpdate = true;
-      }
+  if (!plane?.root) {
+    if (object.spriteMesh) object.spriteMesh.visible = false;
+    updateObjectCollisionVisual(object, plane);
+    if (object === activeObject) {
+      updateObjectHandlePositions();
     }
-    object.spriteMesh.material.depthTest = false;
-    object.spriteMesh.material.depthWrite = false;
-    plane.root.updateWorldMatrix(true, false);
+    return;
+  }
+  plane.root.updateWorldMatrix(true, false);
+  if (object.spriteMesh && !object.spriteHidden) {
     object.spriteMesh.visible = true;
-    const anchor = getObjectPolygonCenter2D(object);
+    const center = getObjectPolygonCenter2D(object);
     const offsetX = Number.isFinite(object.spriteOffset?.x) ? object.spriteOffset.x : 0;
     const offsetY = Number.isFinite(object.spriteOffset?.y) ? object.spriteOffset.y : 0;
     const offsetZ = Number.isFinite(object.spriteOffset?.z) ? object.spriteOffset.z : 0;
-    tmpLocalPosition.set(anchor.x + offsetX, anchor.y + offsetY, offsetZ);
+    tmpLocalPosition.set(center.x + offsetX, center.y + offsetY, offsetZ);
     plane.root.localToWorld(tmpWorldPosition.copy(tmpLocalPosition));
     object.spriteMesh.position.copy(tmpWorldPosition);
-    if (isScreenFixed && object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
+    let width = Number.isFinite(object.width) ? object.width : 80;
+    let height = Number.isFinite(object.height) ? object.height : 80;
+    if (object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
       const screenScale = getBillboardPixelScaleAtWorldPoint(object.spriteMesh.position);
-      if (screenScale?.x && screenScale?.y) {
-        const worldW = object.fixedScreenSizePx.width / screenScale.x;
-        const worldH = object.fixedScreenSizePx.height / screenScale.y;
-        object.spriteMesh.scale.set(worldW, worldH, 1);
-      } else {
-        object.spriteMesh.scale.set(object.fixedScreenSizePx.width, object.fixedScreenSizePx.height, 1);
+      if (screenScale) {
+        width = object.fixedScreenSizePx.width / screenScale.x;
+        height = object.fixedScreenSizePx.height / screenScale.y;
       }
-    } else {
-      let width = Number.isFinite(object.width) ? object.width : 80;
-      let heightVal = Number.isFinite(object.height) ? object.height : 80;
-      if (object.fixedScreenSizePx?.width && object.fixedScreenSizePx?.height) {
-        const screenScale = getBillboardPixelScaleAtWorldPoint(object.spriteMesh.position);
-        if (screenScale) {
-          width = object.fixedScreenSizePx.width / screenScale.x;
-          heightVal = object.fixedScreenSizePx.height / screenScale.y;
-        }
-      }
-      object.spriteMesh.scale.set(width, heightVal, 1);
     }
+    object.spriteMesh.scale.set(width, height, 1);
     updateObjectRenderOrder(object);
   } else if (object.spriteMesh) {
     object.spriteMesh.visible = false;
-  }
-  if (plane?.root) {
-    plane.root.updateWorldMatrix(true, false);
   }
   updateObjectCollisionVisual(object, plane);
   if (object === activeObject) {
     updateObjectHandlePositions();
   }
-  updateSpriteHighlight(object === activeObject ? object : null);
   invalidateRunNavigationGrid();
 }
 
@@ -2677,13 +2622,11 @@ async function finalizeDetourPolygon() {
       bounds: capture.bounds,
       anchor: spriteAnchor2D || null
     },
-    width: FORCE_FIXED_SPRITE_SIZE ? targetWidth ?? capture.bounds.width : targetWidth ?? undefined,
-    height: FORCE_FIXED_SPRITE_SIZE ? targetHeight ?? capture.bounds.height : targetHeight ?? undefined,
+    width: targetWidth ?? undefined,
+    height: targetHeight ?? undefined,
     spriteOffset,
-    fixedScreenSizePx: FORCE_FIXED_SPRITE_SIZE
-      ? { width: capture.bounds.width / pr, height: capture.bounds.height / pr }
-      : fixedScreenSizePx,
-    autoSize: FORCE_FIXED_SPRITE_SIZE ? { width: false, height: false } : { width: false, height: false }
+    fixedScreenSizePx,
+    autoSize: { width: false, height: false }
   });
   sceneObjects.push(sceneObject);
   setActivePlane(plane);
