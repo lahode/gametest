@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const app = document.getElementById("app");
+const viewportWrapper = document.getElementById("viewport-wrapper");
+const viewportStage = document.getElementById("viewport-stage");
+const viewportCanvasHost = document.getElementById("viewport-canvas-host");
 const hudCoords = document.getElementById("coords");
 const hudTitle = document.getElementById("hud-title");
 const planesListEl = document.getElementById("planes-list");
@@ -35,6 +38,8 @@ const playerScaleValue = document.getElementById("player-scale-value");
 const cameraLockToggle = document.getElementById("camera-lock-toggle");
 const baseTiltSlider = document.getElementById("base-tilt-slider");
 const baseTiltValue = document.getElementById("base-tilt-value");
+const baseHeightSlider = document.getElementById("base-height-slider");
+const baseHeightValue = document.getElementById("base-height-value");
 const basePlaneButton = document.getElementById("btn-base-plane");
 const newSceneButton = document.getElementById("btn-new-scene");
 const deleteSceneButton = document.getElementById("btn-delete-scene");
@@ -43,6 +48,9 @@ const sceneNameInput = document.getElementById("scene-name-input");
 const sceneBackgroundInput = document.getElementById("scene-background-input");
 const sceneBackgroundBrowseButton = document.getElementById("scene-background-browse");
 const sceneBackgroundFileInput = document.getElementById("scene-background-file");
+const backgroundWidthInput = document.getElementById("background-width-input");
+const backgroundHeightInput = document.getElementById("background-height-input");
+const backgroundLockRatioInput = document.getElementById("background-lock-ratio");
 const scenePanel = document.getElementById("scene-panel");
 const objectsPanel = document.getElementById("objects-panel");
 const objectsListEl = document.getElementById("objects-list");
@@ -67,6 +75,7 @@ const objectNamePosYInput = document.getElementById("object-name-pos-y");
 const objectLockedInput = document.getElementById("object-locked-input");
 const objectNameVisibleInput = document.getElementById("object-name-visible-input");
 const objectNearbyInput = document.getElementById("object-nearby-input");
+const objectHasCollisionInput = document.getElementById("object-has-collision");
 const editSpriteButton = document.getElementById("btn-edit-sprite");
 const maskEditorOverlay = document.getElementById("mask-editor");
 const maskEditorCanvas = document.getElementById("mask-editor-canvas");
@@ -97,6 +106,108 @@ let sceneDirty = false;
 let lastSavedSnapshot = null;
 let sceneConfirmDialogActive = false;
 
+function syncViewportStageSize(width, height) {
+  if (!viewportStage) return;
+  const fallbackWidth =
+    viewportStage.offsetWidth ||
+    viewportWrapper?.clientWidth ||
+    window.innerWidth ||
+    1;
+  const fallbackHeight =
+    viewportStage.offsetHeight ||
+    viewportWrapper?.clientHeight ||
+    window.innerHeight ||
+    1;
+  const targetWidth = Math.max(1, width ?? fallbackWidth);
+  const targetHeight = Math.max(1, height ?? fallbackHeight);
+  viewportStage.style.width = `${targetWidth}px`;
+  viewportStage.style.height = `${targetHeight}px`;
+  clampViewportScroll(viewportWrapper?.scrollLeft ?? 0, viewportWrapper?.scrollTop ?? 0);
+}
+
+function clampViewportScroll(scrollX = 0, scrollY = 0) {
+  if (!viewportWrapper) return { x: 0, y: 0 };
+  const dom = renderer?.domElement;
+  const stageWidth =
+    viewportStage?.offsetWidth ||
+    dom?.clientWidth ||
+    dom?.width ||
+    viewportWrapper.clientWidth ||
+    window.innerWidth ||
+    1;
+  const stageHeight =
+    viewportStage?.offsetHeight ||
+    dom?.clientHeight ||
+    dom?.height ||
+    viewportWrapper.clientHeight ||
+    window.innerHeight ||
+    1;
+  const viewWidth = viewportWrapper.clientWidth || stageWidth;
+  const viewHeight = viewportWrapper.clientHeight || stageHeight;
+  const maxScrollX = Math.max(0, stageWidth - viewWidth);
+  const maxScrollY = Math.max(0, stageHeight - viewHeight);
+  const clampedX = Math.min(Math.max(scrollX, 0), maxScrollX);
+  const clampedY = Math.min(Math.max(scrollY, 0), maxScrollY);
+  viewportWrapper.scrollLeft = clampedX;
+  viewportWrapper.scrollTop = clampedY;
+  return { x: clampedX, y: clampedY };
+}
+
+function setViewportRunState(active) {
+  if (!viewportWrapper) return;
+  viewportWrapper.classList.toggle("run-follow", !!active);
+  if (active) {
+    clampViewportScroll(viewportWrapper.scrollLeft, viewportWrapper.scrollTop);
+    followPlayerInViewport(true);
+  }
+}
+
+function followPlayerInViewport(forceCenter = false) {
+  if (!viewportWrapper || !renderer?.domElement || !player) return;
+  const dom = renderer.domElement;
+  const stageWidth =
+    viewportStage?.offsetWidth ||
+    dom.clientWidth ||
+    dom.width ||
+    viewportWrapper.clientWidth ||
+    window.innerWidth ||
+    1;
+  const stageHeight =
+    viewportStage?.offsetHeight ||
+    dom.clientHeight ||
+    dom.height ||
+    viewportWrapper.clientHeight ||
+    window.innerHeight ||
+    1;
+  const viewWidth = viewportWrapper.clientWidth || stageWidth;
+  const viewHeight = viewportWrapper.clientHeight || stageHeight;
+  tmpPlayerScreen.copy(player.position).project(camera);
+  const playerX = (tmpPlayerScreen.x * 0.5 + 0.5) * stageWidth;
+  const playerY = (-tmpPlayerScreen.y * 0.5 + 0.5) * stageHeight;
+  let scrollX = viewportWrapper.scrollLeft;
+  let scrollY = viewportWrapper.scrollTop;
+  if (forceCenter) {
+    scrollX = playerX - viewWidth * 0.5;
+    scrollY = playerY - viewHeight * 0.5;
+  } else {
+    const leftBoundary = scrollX + viewWidth * 0.25;
+    const rightBoundary = scrollX + viewWidth * 0.75;
+    if (playerX < leftBoundary) {
+      scrollX = playerX - viewWidth * 0.25;
+    } else if (playerX > rightBoundary) {
+      scrollX = playerX - viewWidth * 0.75;
+    }
+    const topBoundary = scrollY + viewHeight * 0.25;
+    const bottomBoundary = scrollY + viewHeight * 0.75;
+    if (playerY < topBoundary) {
+      scrollY = playerY - viewHeight * 0.25;
+    } else if (playerY > bottomBoundary) {
+      scrollY = playerY - viewHeight * 0.75;
+    }
+  }
+  clampViewportScroll(scrollX, scrollY);
+}
+
 function loadPanelsState() {
   if (typeof window === "undefined" || !window.localStorage) {
     return {};
@@ -124,6 +235,10 @@ let sceneId = PROTO_CONFIG.roomId || "exterieur";
 let fallbackSceneName = sceneId || "Prototype 3D";
 let sceneName = typeof PROTO_CONFIG.sceneName === "string" ? PROTO_CONFIG.sceneName : fallbackSceneName;
 let sceneBackground = PROTO_CONFIG.background || DEFAULT_BACKGROUND_IMAGE;
+let backgroundPlaneWidth = null;
+let backgroundPlaneHeight = null;
+let backgroundLockRatio = true;
+let backgroundImageAspect = 1;
 
 function getDisplaySceneName() {
   return sceneName && sceneName.length ? sceneName : fallbackSceneName;
@@ -144,10 +259,116 @@ function updateSceneBackgroundInput() {
   }
 }
 
+function updateBackgroundSizeControls() {
+  if (backgroundWidthInput && (backgroundWidthInput !== document.activeElement || !backgroundWidthInput.value)) {
+    backgroundWidthInput.value = Number.isFinite(backgroundPlaneWidth) ? Math.round(backgroundPlaneWidth) : "";
+  }
+  if (backgroundHeightInput) {
+    backgroundHeightInput.disabled = !!backgroundLockRatio;
+    if (!backgroundLockRatio || backgroundHeightInput !== document.activeElement || !backgroundHeightInput.value) {
+      backgroundHeightInput.value = Number.isFinite(backgroundPlaneHeight) ? Math.round(backgroundPlaneHeight) : "";
+    }
+  }
+  if (backgroundLockRatioInput) {
+    backgroundLockRatioInput.checked = !!backgroundLockRatio;
+  }
+}
+
 function updateDocumentTitle() {
   if (typeof document === "undefined") return;
   const dirtyMark = sceneDirty ? " *" : "";
   document.title = `Prototype Scène 3D – ${getDisplaySceneName()}${dirtyMark}`;
+}
+
+function computeBackgroundViewportHeight() {
+  return 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * backgroundDistance;
+}
+
+function computeBackgroundViewportWidth() {
+  return computeBackgroundViewportHeight() * camera.aspect;
+}
+
+function sanitizeBackgroundDimension(value) {
+  const num = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(num)) return null;
+  const absValue = Math.abs(num);
+  return absValue > 0.01 ? absValue : null;
+}
+
+function ensureBackgroundSizeDefaults() {
+  const aspect =
+    Number.isFinite(backgroundImageAspect) && backgroundImageAspect > 0
+      ? backgroundImageAspect
+      : Math.max(camera.aspect || 1, 0.0001);
+  const defaultHeight = computeBackgroundViewportHeight();
+  const defaultWidth = computeBackgroundViewportWidth();
+  let width = sanitizeBackgroundDimension(backgroundPlaneWidth);
+  let height = sanitizeBackgroundDimension(backgroundPlaneHeight);
+  if (backgroundLockRatio) {
+    if (width && (!height || !Number.isFinite(height))) {
+      height = width / aspect;
+    } else if ((!width || !Number.isFinite(width)) && height) {
+      width = height * aspect;
+    } else if (width && height) {
+      height = width / aspect;
+    }
+  }
+  if (!width) {
+    width = backgroundLockRatio ? defaultHeight * aspect : defaultWidth;
+  }
+  if (!height) {
+    height = backgroundLockRatio ? width / aspect : defaultHeight;
+  }
+  backgroundPlaneWidth = width;
+  backgroundPlaneHeight = height;
+}
+
+function setBackgroundWidthValue(value, options = {}) {
+  const width = sanitizeBackgroundDimension(value);
+  if (!width) return;
+  backgroundPlaneWidth = width;
+  if (backgroundLockRatio) {
+    const aspect =
+      Number.isFinite(backgroundImageAspect) && backgroundImageAspect > 0
+        ? backgroundImageAspect
+        : Math.max(camera.aspect || 1, 0.0001);
+    backgroundPlaneHeight = width / aspect;
+  }
+  updateBackgroundPlane();
+  updateBackgroundSizeControls();
+  if (!options.skipHistory) {
+    scheduleHistorySnapshot();
+  }
+}
+
+function setBackgroundHeightValue(value, options = {}) {
+  const height = sanitizeBackgroundDimension(value);
+  if (!height) return;
+  backgroundPlaneHeight = height;
+  if (backgroundLockRatio) {
+    const aspect =
+      Number.isFinite(backgroundImageAspect) && backgroundImageAspect > 0
+        ? backgroundImageAspect
+        : Math.max(camera.aspect || 1, 0.0001);
+    backgroundPlaneWidth = height * aspect;
+  }
+  updateBackgroundPlane();
+  updateBackgroundSizeControls();
+  if (!options.skipHistory) {
+    scheduleHistorySnapshot();
+  }
+}
+
+function setBackgroundLockRatioState(locked, options = {}) {
+  const next = !!locked;
+  if (backgroundLockRatio === next) return;
+  backgroundLockRatio = next;
+  ensureBackgroundSizeDefaults();
+  updateBackgroundPlane();
+  updateBackgroundSizeControls();
+  if (!options.skipHistory) {
+    scheduleHistorySnapshot();
+  }
 }
 
 function appendSceneParam(base, sceneKey) {
@@ -371,7 +592,12 @@ function generateSceneId(base = "scene") {
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio || 1);
 renderer.setSize(window.innerWidth, window.innerHeight);
-app.appendChild(renderer.domElement);
+syncViewportStageSize(window.innerWidth, window.innerHeight);
+if (viewportCanvasHost) {
+  viewportCanvasHost.appendChild(renderer.domElement);
+} else {
+  app.appendChild(renderer.domElement);
+}
 if (detourCanvas) {
   updateDetourCanvasSize();
 }
@@ -516,6 +742,7 @@ const tmpEuler = new THREE.Euler();
 const tmpPointer2D = { x: 0, y: 0 };
 const tmpRunCheckPoint = { x: 0, y: 0, z: 0 };
 const tmpPlayerTarget = new THREE.Vector3();
+const tmpPlayerScreen = new THREE.Vector3();
 const runLocalPosition = new THREE.Vector2();
 const runWorldPosition = new THREE.Vector3();
 const baseRunLocal = new THREE.Vector3();
@@ -764,7 +991,7 @@ const directional = new THREE.DirectionalLight(0xffffff, 0.6);
 directional.position.set(150, 400, 200);
 scene.add(directional);
 const navMeshDebugGroup = new THREE.Group();
-navMeshDebugGroup.visible = true;
+navMeshDebugGroup.visible = false;
 const navMeshLines = new THREE.Group();
 const navMeshPolys = new THREE.Group();
 navMeshDebugGroup.add(navMeshLines);
@@ -797,6 +1024,9 @@ function setSceneBackground(path, options = {}) {
   const target = (path && path.trim()) || DEFAULT_BACKGROUND_IMAGE;
   if (!target) return;
   if (sceneBackground === target && backgroundPlane?.material?.map) {
+    ensureBackgroundSizeDefaults();
+    updateBackgroundPlane();
+    updateBackgroundSizeControls();
     if (!skipHistory) scheduleHistorySnapshot();
     return;
   }
@@ -813,6 +1043,14 @@ function setSceneBackground(path, options = {}) {
       plane.material.needsUpdate = true;
       plane.visible = true;
       sceneBackground = target;
+      if (texture.image && Number.isFinite(texture.image.width) && Number.isFinite(texture.image.height) && texture.image.height > 0) {
+        const aspect = texture.image.width / texture.image.height;
+        if (Number.isFinite(aspect) && aspect > 0) {
+          backgroundImageAspect = aspect;
+        }
+      }
+      ensureBackgroundSizeDefaults();
+      updateBackgroundSizeControls();
       updateSceneBackgroundInput();
       updateBackgroundPlane();
       if (oldMap && oldMap !== texture) {
@@ -826,12 +1064,16 @@ function setSceneBackground(path, options = {}) {
     error => {
       console.warn("Impossible de charger l'image de fond :", error);
       updateSceneBackgroundInput();
+      updateBackgroundSizeControls();
     }
   );
 }
 setSceneBackground(sceneBackground, { skipHistory: true });
+updateBackgroundSizeControls();
 
 const DEFAULT_TILT = 82;
+const BASE_HEIGHT_MIN = -400;
+const BASE_HEIGHT_MAX = 400;
 let globalTilt = DEFAULT_TILT;
 
 const walkPlane = new THREE.Mesh(
@@ -873,6 +1115,7 @@ function setWalkPlaneTilt(deg) {
 }
 setWalkPlaneTilt(DEFAULT_TILT);
 updateBaseTiltControls();
+updateBaseHeightControls();
 
 const PLAYER_EDIT_OPACITY = 0.5;
 const PLAYER_RUN_OPACITY = 1;
@@ -970,6 +1213,7 @@ function createSceneObject(options = {}) {
     },
     width: widthSpecified ? options.width : 80,
     height: heightSpecified ? options.height : 80,
+    hasCollision: options.hasCollision !== false,
     autoSize: {
       width: options.autoSize?.width !== undefined ? !!options.autoSize.width : !widthSpecified,
       height: options.autoSize?.height !== undefined ? !!options.autoSize.height : !heightSpecified
@@ -1185,6 +1429,7 @@ function findBlockingObjectOnPlane(plane, point) {
   for (let i = 0; i < sceneObjects.length; i++) {
     const object = sceneObjects[i];
     if (!object || object.planeId !== planeId) continue;
+    if (object.hasCollision === false) continue;
     if (!object.polygon || object.polygon.length < 3) continue;
     if (isPointInsideObjectCollision(object, point, POLYGON_EDGE_EPS)) {
       return object;
@@ -1249,6 +1494,7 @@ function serializeObjectState(object) {
       y: object.namePos?.y ?? 0
     },
     nameVisible: object.nameVisible !== false,
+    hasCollision: object.hasCollision !== false,
     locked: !!object.locked,
     nearby: !!object.nearby,
     detourPolygon: Array.isArray(object.detourPolygon)
@@ -1807,6 +2053,10 @@ function updateObjectForm() {
   objectNamePosYInput.value = obj?.namePos?.y ?? -60;
   objectLockedInput.checked = !!obj?.locked;
   objectNameVisibleInput.checked = obj?.nameVisible !== false;
+  if (objectHasCollisionInput) {
+    objectHasCollisionInput.checked = obj ? obj.hasCollision !== false : true;
+    objectHasCollisionInput.disabled = !obj;
+  }
   objectNearbyInput.checked = !!obj?.nearby;
   if (editSpriteButton) {
     editSpriteButton.disabled = !obj?.sprite;
@@ -1865,6 +2115,7 @@ function syncActiveObjectFromForm() {
   activeObject.locked = !!objectLockedInput.checked;
   activeObject.nameVisible = !!objectNameVisibleInput.checked;
   activeObject.nearby = !!objectNearbyInput.checked;
+  activeObject.hasCollision = objectHasCollisionInput ? !!objectHasCollisionInput.checked : true;
   refreshObjectsList();
   const transformChanged =
     spriteChanged ||
@@ -1886,6 +2137,7 @@ function syncActiveObjectFromForm() {
   }
   updateObjectCollisionVisibility();
   updateObjectHandlePositions();
+  invalidateRunNavigationGrid();
   scheduleHistorySnapshot();
 }
 
@@ -1963,12 +2215,21 @@ function startDetourSession() {
 
 function updateDetourCanvasSize() {
   if (!detourCanvas) return;
-  const rect = app?.getBoundingClientRect();
-  const width = rect?.width || window.innerWidth;
-  const height = rect?.height || window.innerHeight;
+  const width =
+    viewportStage?.offsetWidth ||
+    renderer?.domElement?.clientWidth ||
+    renderer?.domElement?.width ||
+    window.innerWidth;
+  const height =
+    viewportStage?.offsetHeight ||
+    renderer?.domElement?.clientHeight ||
+    renderer?.domElement?.height ||
+    window.innerHeight;
   if (detourCanvas.width !== width || detourCanvas.height !== height) {
     detourCanvas.width = width;
     detourCanvas.height = height;
+    detourCanvas.style.width = `${width}px`;
+    detourCanvas.style.height = `${height}px`;
   }
   if (detourCtx) {
     detourCtx.clearRect(0, 0, detourCanvas.width, detourCanvas.height);
@@ -2034,7 +2295,7 @@ function addDetourPoint(event) {
     return;
   }
   updatePointer(event);
-  const localPoint = getPointerIntersectionOnPlane(plane);
+  const localPoint = getPointerIntersectionOnPlane(plane, { allowBehind: true });
   if (!localPoint) return;
   detourSession.polygon.push(point);
   detourSession.planePoints.push({ x: localPoint.x, z: -localPoint.y });
@@ -2572,6 +2833,10 @@ function ensureObjectCollisionLine(object) {
 
 function updateObjectCollisionVisual(object, planeOverride = null) {
   if (!object) return;
+  if (object.hasCollision === false) {
+    if (object.collisionLine) object.collisionLine.visible = false;
+    return;
+  }
   const plane = planeOverride || getObjectPlane(object);
   const shouldShow = object === activeObject && objectMode !== "detour";
   if (!plane || !plane.root) {
@@ -2597,7 +2862,7 @@ function updateObjectCollisionVisual(object, planeOverride = null) {
 
 function updateObjectCollisionVisibility() {
   sceneObjects.forEach(object => {
-    if (object === activeObject) {
+    if (object === activeObject && object.hasCollision !== false) {
       updateObjectCollisionVisual(object);
     } else if (object.collisionLine) {
       object.collisionLine.visible = false;
@@ -2678,12 +2943,13 @@ function updateObjectHandlePositions() {
     getObjectHandleElements(activeObject);
   }
   objectHandleState.handles.forEach((handles, object) => {
-    const show =
-      object === activeObject &&
-      !isRunMode &&
-      objectMode !== "detour" &&
-      !object.locked &&
-      (object.polygon?.length || 0) >= 3;
+  const show =
+    object === activeObject &&
+    !isRunMode &&
+    objectMode !== "detour" &&
+    !object.locked &&
+    object.hasCollision !== false &&
+    (object.polygon?.length || 0) >= 3;
     const plane = getObjectPlane(object);
     if (!show || !plane?.root) {
       handles.forEach(handle => {
@@ -3097,7 +3363,7 @@ function collapsePanelsForRunMode() {
     const id = panel.dataset.panelId || panel.dataset.panel;
     if (!id) return;
     runModePanelCollapseSnapshot.set(id, panel.classList.contains("collapsed"));
-    if (panel.dataset.panel === "pathfinding") return;
+    if (panel.dataset.panel === "pathfinding" || panel.dataset.panel === "scene") return;
     setPanelCollapsed(panel, true, false);
   });
 }
@@ -3263,6 +3529,7 @@ function setCameraLock(locked) {
   if (isCameraLocked === nextState) {
     updateCameraLockUI();
     refreshControlsEnabled();
+    updateBaseHeightControls();
     return;
   }
   isCameraLocked = nextState;
@@ -3271,6 +3538,7 @@ function setCameraLock(locked) {
   }
   updateCameraLockUI();
   refreshControlsEnabled();
+  updateBaseHeightControls();
 }
 
 function bumpNextPlanePriority(value) {
@@ -3620,7 +3888,7 @@ function updatePlaneVisuals(plane) {
   invalidateRunNavigationGrid();
 }
 
-function getPointerIntersectionOnPlane(plane) {
+function getPointerIntersectionOnPlane(plane, options = {}) {
   if (!plane || !plane.root) return null;
   raycaster.setFromCamera(pointer, camera);
   plane.root.updateWorldMatrix(true, false);
@@ -3629,8 +3897,18 @@ function getPointerIntersectionOnPlane(plane) {
   plane.root.getWorldPosition(tmpWorldPosition);
   dragPlaneHelper.normal.copy(tmpNormal);
   dragPlaneHelper.constant = -tmpNormal.dot(tmpWorldPosition);
-  if (!raycaster.ray.intersectPlane(dragPlaneHelper, dragIntersection)) return null;
-  tmpLocalPosition.copy(dragIntersection);
+  let intersection = raycaster.ray.intersectPlane(dragPlaneHelper, dragIntersection);
+  if (!intersection && options.allowBehind) {
+    const denom = dragPlaneHelper.normal.dot(raycaster.ray.direction);
+    if (Math.abs(denom) > 1e-6) {
+      const dist = dragPlaneHelper.distanceToPoint(raycaster.ray.origin);
+      const t = -dist / denom;
+      dragIntersection.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, t);
+      intersection = dragIntersection;
+    }
+  }
+  if (!intersection) return null;
+  tmpLocalPosition.copy(intersection);
   plane.root.worldToLocal(tmpLocalPosition);
   return tmpLocalPosition;
 }
@@ -4172,6 +4450,7 @@ function collectPlaneObstaclePolygons(plane) {
   const log = getPathDebug();
   sceneObjects.forEach(object => {
     if (!object || object.planeId !== plane.id) return;
+     if (object.hasCollision === false) return;
     if (!object.polygon || object.polygon.length < 3) return;
     const navPolygon = buildNavPolygonForObject(object);
     if (!navPolygon || navPolygon.length < 3) return;
@@ -4775,6 +5054,23 @@ function distanceSqPointToSegment2D(point, a, b) {
   const dx = point.x - projX;
   const dy = point.y - projY;
   return dx * dx + dy * dy;
+}
+
+function projectPointOntoSegment2D(point, a, b) {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const wx = point.x - a.x;
+  const wy = point.y - a.y;
+  const denom = vx * vx + vy * vy;
+  if (denom <= 1e-6) {
+    return { x: a.x, y: a.y };
+  }
+  let t = (wx * vx + wy * vy) / denom;
+  t = THREE.MathUtils.clamp(t, 0, 1);
+  return {
+    x: a.x + vx * t,
+    y: a.y + vy * t
+  };
 }
 
 function distanceSqPointToPolygon2D(point, polygon = []) {
@@ -5872,19 +6168,54 @@ function updateBaseTiltControls() {
   baseTiltValue.textContent = `${globalTilt.toFixed(0)}°`;
 }
 
+function isBasePlaneLocked() {
+  return cameraLockToggle ? !!cameraLockToggle.checked : false;
+}
+
+function getBasePlaneHeight() {
+  return walkPlane?.position?.y || 0;
+}
+
+function setBasePlaneHeight(value, options = {}) {
+  if (!walkPlane || !planesRoot) return;
+  const clamped = THREE.MathUtils.clamp(Number(value) || 0, BASE_HEIGHT_MIN, BASE_HEIGHT_MAX);
+  walkPlane.position.y = clamped;
+  planesRoot.position.y = clamped;
+  updateBaseHeightControls();
+  customPlanes.forEach(plane => updatePlaneVisuals(plane));
+  updateHandleOverlayPositions();
+  if (!options.skipHistory) {
+    scheduleHistorySnapshot();
+  }
+  if (isRunMode && !options.skipRunInit) {
+    initializeRunPosition();
+  }
+}
+
+function updateBaseHeightControls() {
+  if (!baseHeightSlider || !baseHeightValue) return;
+  const current = getBasePlaneHeight();
+  baseHeightSlider.min = BASE_HEIGHT_MIN;
+  baseHeightSlider.max = BASE_HEIGHT_MAX;
+  baseHeightSlider.value = current;
+  baseHeightSlider.disabled = isRunMode || isBasePlaneLocked();
+  baseHeightValue.textContent = `${current.toFixed(0)}`;
+}
+
 function updateRunModeUI() {
   if (runSceneButton) {
     runSceneButton.textContent = isRunMode ? "STOP RUN" : "RUN SCENE";
     runSceneButton.classList.toggle("active", isRunMode);
     runSceneButton.disabled = !!pendingAttachment && !isRunMode;
   }
-  navMeshDebugGroup.visible = true;
+  navMeshDebugGroup.visible = isRunMode;
   if (addPlaneButton) addPlaneButton.disabled = isRunMode || !!pendingAttachment || !activePlane;
   if (addPlaneFreeButton) addPlaneFreeButton.disabled = isRunMode || !!pendingAttachment;
   if (planeHeightInput) planeHeightInput.disabled = isRunMode || !activePlane;
   if (planePriorityInput) planePriorityInput.disabled = isRunMode || !activePlane;
   if (planeLimitLateralInput) planeLimitLateralInput.disabled = isRunMode || !activePlane;
   if (planeRunSpeedInput) planeRunSpeedInput.disabled = isRunMode || !activePlane;
+  updateBaseHeightControls();
   updateRotationButtons();
   updateDeletePlaneButton();
 }
@@ -5904,6 +6235,7 @@ function setRunMode(active) {
   endPolygonHandleDrag(true);
   setHoveredObject(null);
   isRunMode = active;
+  setViewportRunState(isRunMode);
   updatePlayerOpacity();
   rotationTool = null;
   suppressClickToggle = false;
@@ -5975,6 +6307,7 @@ function initializeRunPosition() {
   updatePlayerPlaneHighlight();
   updatePlayerOverlaps();
   updateHud();
+  followPlayerInViewport(true);
 }
 
 function updateRunMovement(deltaMultiplier) {
@@ -6427,11 +6760,30 @@ function applyScenePayload(payload, options = {}) {
     } else {
       updateSceneBackgroundInput();
     }
+    const payloadBackgroundConfig = payload.scene.backgroundConfig || payload.scene.backgroundSettings;
+    if (payloadBackgroundConfig) {
+      backgroundPlaneWidth = sanitizeBackgroundDimension(payloadBackgroundConfig.width);
+      backgroundPlaneHeight = sanitizeBackgroundDimension(payloadBackgroundConfig.height);
+      backgroundLockRatio = payloadBackgroundConfig.lockRatio !== false;
+    } else {
+      backgroundPlaneWidth = null;
+      backgroundPlaneHeight = null;
+      backgroundLockRatio = true;
+    }
+    ensureBackgroundSizeDefaults();
+    updateBackgroundSizeControls();
+    updateBackgroundPlane();
   } else {
     sceneName = fallbackSceneName;
     updateSceneNameUI(true);
     updateDocumentTitle();
     updateSceneBackgroundInput();
+    backgroundPlaneWidth = null;
+    backgroundPlaneHeight = null;
+    backgroundLockRatio = true;
+    ensureBackgroundSizeDefaults();
+    updateBackgroundSizeControls();
+    updateBackgroundPlane();
   }
   if (activeSceneConfig) {
     const desiredLabel = sceneName || activeSceneConfig.id;
@@ -6453,10 +6805,15 @@ function applyScenePayload(payload, options = {}) {
     }
     const baseHeight = Number(payload.basePlane.height);
     if (Number.isFinite(baseHeight)) {
-      walkPlane.position.y = baseHeight;
-      planesRoot.position.y = baseHeight;
+      setBasePlaneHeight(baseHeight, { skipHistory: true, skipRunInit: true });
+    } else {
+      setBasePlaneHeight(0, { skipHistory: true, skipRunInit: true });
     }
     updateBaseTiltControls();
+    updateBaseHeightControls();
+  } else {
+    setBasePlaneHeight(0, { skipHistory: true, skipRunInit: true });
+    updateBaseHeightControls();
   }
   if (payload?.camera) {
     const savedFov = Number(payload.camera.fov);
@@ -6506,6 +6863,7 @@ function applyScenePayload(payload, options = {}) {
       id: data.id,
       name: data.name,
       type: data.type,
+      hasCollision: data.hasCollision !== false,
       polygon: Array.isArray(data.polygon)
         ? data.polygon.map(pt => ({ x: pt.x, z: pt.z }))
         : undefined,
@@ -6838,6 +7196,27 @@ if (sceneBackgroundBrowseButton && sceneBackgroundFileInput) {
   });
 }
 
+if (backgroundWidthInput) {
+  backgroundWidthInput.addEventListener("change", event => {
+    if (isRunMode) return;
+    setBackgroundWidthValue(event.target.value);
+  });
+}
+
+if (backgroundHeightInput) {
+  backgroundHeightInput.addEventListener("change", event => {
+    if (isRunMode) return;
+    setBackgroundHeightValue(event.target.value);
+  });
+}
+
+if (backgroundLockRatioInput) {
+  backgroundLockRatioInput.addEventListener("change", event => {
+    if (isRunMode) return;
+    setBackgroundLockRatioState(!!event.target.checked);
+  });
+}
+
 if (newSceneButton) {
   newSceneButton.addEventListener("click", async () => {
     if (maskEditorState.active) {
@@ -6973,6 +7352,7 @@ if (basePlaneButton) {
 if (cameraLockToggle) {
   cameraLockToggle.addEventListener("change", event => {
     setCameraLock(event.target.checked);
+    updateBaseHeightControls();
     scheduleHistorySnapshot();
   });
 }
@@ -6986,9 +7366,18 @@ if (baseTiltSlider) {
     updateHandleOverlayPositions();
     updateBaseTiltControls();
     if (isRunMode) {
-      initializeRunPosition();
-    }
-    scheduleHistorySnapshot();
+    initializeRunPosition();
+  }
+  scheduleHistorySnapshot();
+});
+}
+
+if (baseHeightSlider) {
+  baseHeightSlider.addEventListener("input", event => {
+    if (isRunMode || isBasePlaneLocked()) return;
+    const value = Number(event.target.value);
+    if (!Number.isFinite(value)) return;
+    setBasePlaneHeight(value);
   });
 }
 
@@ -7057,7 +7446,8 @@ if (objectIdInput) {
     objectPlaneSelect,
     objectLockedInput,
     objectNameVisibleInput,
-    objectNearbyInput
+    objectNearbyInput,
+    objectHasCollisionInput
   ].forEach(input => {
     if (!input) return;
     const events = input.tagName === "SELECT" ? ["change"] : ["input", "change"];
@@ -7280,6 +7670,7 @@ function updateSegmentHover() {
     activeObject &&
     !activeObject.locked &&
     objectMode !== "detour" &&
+    activeObject.hasCollision !== false &&
     (activeObject.polygon?.length || 0) >= 2
   ) {
     const plane = getObjectPlane(activeObject);
@@ -7564,7 +7955,7 @@ function onCanvasDoubleClick(event) {
   if (pendingAttachment) return;
   if (rotationTool || rotationSession.active || isRunMode) return;
   updatePointer(event);
-  if (activeObject && !activeObject.locked && objectMode !== "detour") {
+  if (activeObject && !activeObject.locked && objectMode !== "detour" && activeObject.hasCollision !== false) {
     const plane = getObjectPlane(activeObject);
     if (!plane) return;
     const localPoint = getPointerIntersectionOnPlane(plane);
@@ -7750,6 +8141,7 @@ function beginSegmentDrag(event) {
   const kind = segmentHoverState.kind;
   const index = segmentHoverState.index;
   if (!owner || !plane || index < 0 || rotationSession.active || pendingAttachment || isRunMode) return false;
+  if (kind === "object" && owner.hasCollision === false) return false;
   const localPoint = getPointerIntersectionOnPlane(plane);
   if (!localPoint) return false;
   const polygon = owner.polygon || [];
@@ -7914,9 +8306,13 @@ renderer.domElement.addEventListener("pointerdown", onCanvasPointerDown);
 renderer.domElement.addEventListener("dblclick", onCanvasDoubleClick);
 window.addEventListener("pointerup", onScenePointerUp);
 window.addEventListener("pointercancel", onScenePointerUp);
+window.addEventListener("keydown", onGlobalKeyDown);
 window.addEventListener("resize", () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const viewWidth = window.innerWidth;
+  const viewHeight = window.innerHeight;
+  renderer.setSize(viewWidth, viewHeight);
+  syncViewportStageSize(viewWidth, viewHeight);
+  camera.aspect = viewWidth / viewHeight;
   camera.updateProjectionMatrix();
   updateBackgroundPlane();
   updateHandleOverlayPositions();
@@ -7925,10 +8321,20 @@ window.addEventListener("resize", () => {
 });
 
 function updateBackgroundPlane() {
-  if (!backgroundPlane || !backgroundPlane.material?.map) return;
-  const height = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * backgroundDistance;
-  const width = height * camera.aspect;
-  backgroundPlane.scale.set(Math.abs(width), Math.abs(height), 1);
+  if (!backgroundPlane) return;
+  const plane = ensureBackgroundPlane();
+  ensureBackgroundSizeDefaults();
+  const width = Math.abs(backgroundPlaneWidth) || 1;
+  const height = Math.abs(backgroundPlaneHeight) || 1;
+  plane.scale.set(width, height, 1);
+  plane.visible = !!plane.material?.map;
+  if (walkGrid) {
+    const baseWidth =
+      walkGrid.userData?.baseWidth ||
+      (walkGrid.geometry?.parameters?.width ? Math.abs(walkGrid.geometry.parameters.width) : 500);
+    walkGrid.scale.x = baseWidth > 0 ? width / baseWidth : 1;
+  }
+  updateBackgroundSizeControls();
 }
 
 function addVertexToPlane(plane, localPoint) {
@@ -7939,11 +8345,81 @@ function addVertexToObject(object, plane, localPoint) {
   addVertexToPolygonTarget(object, localPoint, "object");
 }
 
+function isEditableTarget(element) {
+  if (!element) return false;
+  if (element.isContentEditable) return true;
+  const tag = element.tagName?.toLowerCase();
+  if (tag === "textarea" || tag === "select") return true;
+  if (tag === "input") {
+    const type = element.type?.toLowerCase();
+    const nonTextTypes = ["checkbox", "radio", "button", "submit", "reset", "color", "file"];
+    if (nonTextTypes.includes(type)) return false;
+    return !element.readOnly && !element.disabled;
+  }
+  return false;
+}
+
+function onGlobalKeyDown(event) {
+  if (maskEditorState.active) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMaskEditor(false);
+    }
+    return;
+  }
+  const editable = isEditableTarget(event.target);
+  if (event.key === "Escape" && isRunMode) {
+    event.preventDefault();
+    setRunMode(false);
+    return;
+  }
+  if (event.key === "Backspace" && !editable && !isRunMode && !pendingAttachment) {
+    if (activeObject && !activeObject.locked && objectMode !== "detour") {
+      event.preventDefault();
+      deleteActiveObject();
+      return;
+    }
+    if (activePlane && !activePlane.isPending && !rotationSession.active) {
+      event.preventDefault();
+      deleteActivePlane();
+      return;
+    }
+  }
+  if (
+    (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+    !editable &&
+    !isRunMode &&
+    !isBasePlaneLocked() &&
+    !pendingAttachment &&
+    objectMode !== "detour"
+  ) {
+    const delta = event.shiftKey ? 10 : 1;
+    const offset = event.key === "ArrowUp" ? delta : -delta;
+    setBasePlaneHeight(getBasePlaneHeight() + offset);
+    event.preventDefault();
+  }
+}
+
 function addVertexToPolygonTarget(owner, localPoint, kind) {
   if (!owner || !localPoint || !Array.isArray(owner.polygon)) return;
   const preservedAnchor = kind === "object" ? getObjectAnchorLocal(owner) : null;
   const insertIndex = findSegmentIndexForPoint(owner, localPoint);
-  owner.polygon.splice(insertIndex + 1, 0, { x: localPoint.x, z: -localPoint.y });
+  let projectedX = localPoint.x;
+  let projectedY = localPoint.y;
+  if (owner.polygon.length >= 1) {
+    const a = owner.polygon[insertIndex];
+    const b = owner.polygon[(insertIndex + 1) % owner.polygon.length];
+    if (a && b) {
+      const projected = projectPointOntoSegment2D(
+        { x: localPoint.x, y: localPoint.y },
+        { x: a.x, y: -a.z },
+        { x: b.x, y: -b.z }
+      );
+      projectedX = projected.x;
+      projectedY = projected.y;
+    }
+  }
+  owner.polygon.splice(insertIndex + 1, 0, { x: projectedX, z: -projectedY });
   enforceMinimumVertexDistance(owner);
   if (kind === "object") {
     applyObjectAnchorLocal(owner, preservedAnchor);
@@ -7967,6 +8443,9 @@ function animate(now = 0) {
     projectPointer();
   }
   updatePlayer();
+  if (isRunMode) {
+    followPlayerInViewport();
+  }
   updateSpriteDepthOrdering();
   if (!isRunMode) updateHandleOverlayPositions();
   renderer.render(scene, camera);
@@ -8003,7 +8482,12 @@ function buildEmptyScenePayload() {
     scene: {
       id: sceneId,
       name: normalizedName,
-      background: normalizedBackground
+      background: normalizedBackground,
+      backgroundConfig: {
+        width: null,
+        height: null,
+        lockRatio: true
+      }
     },
     camera: {
       mode: "perspective",
@@ -8026,13 +8510,19 @@ function buildEmptyScenePayload() {
 }
 
 function buildScenePayload() {
+  const serializedBackgroundConfig = {
+    width: Number.isFinite(backgroundPlaneWidth) ? backgroundPlaneWidth : null,
+    height: Number.isFinite(backgroundPlaneHeight) ? backgroundPlaneHeight : null,
+    lockRatio: !!backgroundLockRatio
+  };
   return {
     sceneId,
     updatedAt: new Date().toISOString(),
     scene: {
       id: sceneId,
       name: sceneName || fallbackSceneName,
-      background: sceneBackground || DEFAULT_BACKGROUND_IMAGE
+      background: sceneBackground || DEFAULT_BACKGROUND_IMAGE,
+      backgroundConfig: serializedBackgroundConfig
     },
     camera: {
       mode: "perspective",

@@ -29,6 +29,35 @@
       width: 100vw;
       height: 100vh;
       position: relative;
+      overflow: hidden;
+    }
+    #viewport-wrapper {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: min(1280px, calc(100vw - 140px));
+      height: min(720px, calc(100vh - 140px));
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(0, 255, 255, 0.35);
+      background: #02060d;
+      overflow: auto;
+      box-shadow: 0 0 25px rgba(0, 255, 255, 0.15);
+    }
+    #viewport-stage {
+      position: relative;
+      min-width: 640px;
+      min-height: 360px;
+    }
+    #viewport-stage canvas {
+      display: block;
+    }
+    #viewport-canvas-host {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    #viewport-wrapper.run-follow {
+      overflow: hidden;
     }
     canvas {
       display: block;
@@ -319,6 +348,26 @@
       color: #0ff;
       cursor: pointer;
     }
+    #scene-panel .background-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 6px 0 10px;
+    }
+    #scene-panel .background-controls label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 10px;
+    }
+    #scene-panel .background-controls .inline {
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+    }
+    #scene-panel .base-height {
+      margin: 6px 0;
+    }
     #scene-panel #save-status {
       min-height: 14px;
       font-size: 9px;
@@ -515,6 +564,7 @@
       align-items: center;
       justify-content: center;
       background: rgba(0, 0, 0, 0.68);
+      z-index: 1000;
     }
     #mask-editor.visible {
       display: flex;
@@ -588,9 +638,14 @@
 </head>
 <body>
   <div id="app">
-    <div id="handle-layer"></div>
-    <div id="object-handle-layer"></div>
-    <canvas id="detour-overlay"></canvas>
+    <div id="viewport-wrapper">
+      <div id="viewport-stage">
+        <div id="viewport-canvas-host"></div>
+        <div id="handle-layer"></div>
+        <div id="object-handle-layer"></div>
+        <canvas id="detour-overlay"></canvas>
+      </div>
+    </div>
     <div id="hud" data-panel="hud" data-panel-draggable="true">
       <div class="hud-header" data-panel-drag-handle>
         <h1 id="hud-title">Prototype 3D</h1>
@@ -670,6 +725,18 @@
           </div>
           <input type="file" id="scene-background-file" accept="image/*" hidden>
         </label>
+        <div class="background-controls">
+          <label>Largeur fond (px)
+            <input type="number" id="background-width-input" min="50" max="5000" step="10" placeholder="auto">
+          </label>
+          <label>Hauteur fond (px)
+            <input type="number" id="background-height-input" min="50" max="5000" step="10" placeholder="auto">
+          </label>
+          <label class="inline">
+            <input type="checkbox" id="background-lock-ratio" checked>
+            Conserver le ratio
+          </label>
+        </div>
         <button id="btn-new-scene">Nouvelle scène</button>
         <div id="scene-list" class="scene-list"></div>
         <button id="btn-delete-scene" class="danger">Supprimer cette scène</button>
@@ -688,6 +755,12 @@
           <label>Inclinaison globale
             <input type="range" id="base-tilt-slider" min="60" max="90" value="82" step="1">
             <span class="value" id="base-tilt-value">82°</span>
+          </label>
+        </div>
+        <div class="base-height">
+          <label>Origine Z du plan de base
+            <input type="range" id="base-height-slider" min="-400" max="400" value="0" step="1">
+            <span class="value" id="base-height-value">0</span>
           </label>
         </div>
         <div class="scene-actions">
@@ -763,6 +836,10 @@
         <div class="checkbox-row">
           <input type="checkbox" id="object-name-visible-input" checked>
           <label for="object-name-visible-input">Nom visible</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="object-has-collision" checked>
+          <label for="object-has-collision">Zone de collision active</label>
         </div>
         <div class="checkbox-row">
           <input type="checkbox" id="object-nearby-input">
